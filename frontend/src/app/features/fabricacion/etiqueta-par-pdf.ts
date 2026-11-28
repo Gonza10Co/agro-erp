@@ -246,7 +246,7 @@ export async function boxLabelPdf(d: DatosCaja) {
 
   const f = d.fecha;
   const fecha = `${String(f.getDate()).padStart(2, '0')}/${String(f.getMonth() + 1).padStart(2, '0')}/${f.getFullYear()}`;
-  doc.setFont('courier', 'normal');
+  doc.setFont('helvetica', 'normal'); // todo en Arial (Helvetica): Valen, 28-nov
   line(`${d.codigo}  ·  empacado ${fecha}`, ancho / 2, 27.8, 55, 6, 5);
   return doc;
 }
