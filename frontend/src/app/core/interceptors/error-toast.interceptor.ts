@@ -2,6 +2,8 @@ import { HttpContextToken, HttpInterceptorFn, HttpErrorResponse } from '@angular
 import { inject } from '@angular/core';
 import { catchError, throwError } from 'rxjs';
 import { ToastService } from '../notificaciones/toast.service';
+import { AuthService } from '../auth/auth.service';
+import { MENSAJE_SOLO_CONSULTA, esSoloConsulta } from '../auth/modulos';
 
 /**
  * Muestra un toast de error para cualquier respuesta HTTP fallida.
@@ -13,11 +15,15 @@ export const SIN_TOAST_ERROR = new HttpContextToken<boolean>(() => false);
 
 export const errorToastInterceptor: HttpInterceptorFn = (req, next) => {
   const toast = inject(ToastService);
+  const auth = inject(AuthService);
   return next(req).pipe(
     catchError((err: HttpErrorResponse) => {
       const esLogin = req.url.endsWith('/auth/login');
       if (err.status !== 401 && !esLogin && !req.context.get(SIN_TOAST_ERROR) && !esRafagaSinRed(err)) {
-        toast.error(mensajeDeError(err));
+        // Un usuario de solo consulta que llega a una escritura (botón que no se alcanzó
+        // a esconder): mensaje claro en vez del "Forbidden resource" crudo.
+        const soloConsulta = err.status === 403 && esSoloConsulta(auth.rol());
+        toast.error(soloConsulta ? MENSAJE_SOLO_CONSULTA : mensajeDeError(err));
       }
       return throwError(() => err);
     }),

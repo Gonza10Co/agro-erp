@@ -3,6 +3,7 @@ import { provideHttpClient, withInterceptors, HttpClient } from '@angular/common
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { ToastService } from '../notificaciones/toast.service';
 import { errorToastInterceptor, reiniciarAvisoSinRed } from './error-toast.interceptor';
+import { MENSAJE_SOLO_CONSULTA } from '../auth/modulos';
 
 describe('errorToastInterceptor', () => {
   let http: HttpClient;
@@ -23,7 +24,31 @@ describe('errorToastInterceptor', () => {
     httpMock = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => httpMock.verify());
+  afterEach(() => {
+    httpMock.verify();
+    localStorage.removeItem('accessToken');
+  });
+
+  const sesion = (role: string) =>
+    localStorage.setItem('accessToken', `x.${btoa(JSON.stringify({ sub: 9, username: 'u', role }))}.y`);
+
+  it('en 403 de un usuario de solo consulta muestra el aviso claro, no el error crudo', () => {
+    sesion('CONSULTA');
+    http.post('http://localhost:3001/pedidos/oc/3/confirmar', {}).subscribe({ next: () => {}, error: () => {} });
+    httpMock
+      .expectOne('http://localhost:3001/pedidos/oc/3/confirmar')
+      .flush({ message: 'Forbidden resource' }, { status: 403, statusText: 'Forbidden' });
+    expect(toast.error).toHaveBeenCalledWith(MENSAJE_SOLO_CONSULTA);
+  });
+
+  it('en 403 de otro rol muestra el mensaje del backend', () => {
+    sesion('CLIENTE');
+    http.post('http://localhost:3001/usuarios', {}).subscribe({ next: () => {}, error: () => {} });
+    httpMock
+      .expectOne('http://localhost:3001/usuarios')
+      .flush({ message: 'Forbidden resource' }, { status: 403, statusText: 'Forbidden' });
+    expect(toast.error).toHaveBeenCalledWith('Forbidden resource');
+  });
 
   it('en 500 toastea con el mensaje del backend', () => {
     http.get('http://localhost:3001/pedidos/oc').subscribe({ next: () => {}, error: () => {} });

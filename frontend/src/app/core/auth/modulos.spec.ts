@@ -1,4 +1,4 @@
-import { NIVEL_SECCION, Seccion, puedeVerModulo, puedeVerNivel, puedeOperarLote, puedeReasignarPares, puedeProgramarCorte, puedeVerRuta, puedeVerSeccion, rutaInicial } from './modulos';
+import { NIVEL_SECCION, Seccion, canSeeCommercialReport, esSoloConsulta, puedeEditar, puedeVerModulo, puedeVerNivel, puedeOperarLote, puedeReasignarPares, puedeProgramarCorte, puedeVerRuta, puedeVerSeccion, rutaInicial } from './modulos';
 
 describe('puedeVerModulo', () => {
   it('CLIENTE ve clientes, pedidos, catálogo y sus datos maestros', () => {
@@ -310,5 +310,79 @@ describe('puedeReasignarPares (pasar pares reservados entre pedidos)', () => {
 
   it('la sección nace ENTREGADA: la pidió el cliente', () => {
     expect(NIVEL_SECCION['reasignar-pares']).toBe('ENTREGADO');
+  });
+});
+
+describe('CONSULTA (solo lectura)', () => {
+  const MODULOS = [
+    'inicio', 'pedidos', 'clientes', 'proveedores', 'catalogo', 'maestros', 'despachos', 'facturas',
+    'cartera', 'compras', 'inventario', 'fabricacion', 'corte', 'calidad', 'indicadores', 'reportes',
+  ] as const;
+
+  it('ve todos los módulos entregados menos administración', () => {
+    for (const m of MODULOS) expect(puedeVerModulo('CONSULTA', m)).withContext(m).toBeTrue();
+    expect(puedeVerModulo('CONSULTA', 'administracion')).toBeFalse();
+  });
+
+  it('ve las secciones de lectura (costos, proforma, PDF, proyección, piloto, corte, exportar)', () => {
+    for (const s of [
+      'costo-utilidad-oc', 'proforma-oc', 'factura-pdf', 'proyeccion-pedidos', 'linea-pedido', 'amarre-insumos',
+      'costo-ocp', 'piloto', 'production-by-day', 'programacion-corte', 'exportar-inventario', 'materiales-marca',
+      'reasignar-pares',
+    ] as const) {
+      expect(puedeVerSeccion('CONSULTA', s)).withContext(s).toBeTrue();
+    }
+  });
+
+  it('no ve las secciones que solo son botones de escritura', () => {
+    for (const s of [
+      'calidad-en-planta', 'ajuste-pt', 'ajuste-mp', 'recalcular-requerimiento', 'operar-produccion',
+      'ocp-manual', 'ocp-anular', 'factura-servicio', 'venta-segundas', 'devolver-borrador-oc',
+    ] as const) {
+      expect(puedeVerSeccion('CONSULTA', s)).withContext(s).toBeFalse();
+    }
+  });
+
+  it('no opera lotes, no reasigna pares, no programa corte ni ve el reporte comercial (los @Roles mandan)', () => {
+    expect(puedeOperarLote('CONSULTA')).toBeFalse();
+    expect(puedeReasignarPares('CONSULTA')).toBeFalse();
+    expect(puedeProgramarCorte('CONSULTA')).toBeFalse();
+    expect(canSeeCommercialReport('CONSULTA')).toBeFalse();
+  });
+
+  it('las pantallas que solo escriben quedan negadas; las de lectura no', () => {
+    for (const url of [
+      '/pedidos/oc/nueva', '/catalog/bom/3/editar', '/fabricacion/estacion', '/fabricacion/operario',
+      '/fabricacion/guarnicion', '/fabricacion/of/7/consumo',
+    ]) {
+      expect(puedeVerRuta('CONSULTA', url)).withContext(url).toBeFalse();
+    }
+    for (const url of [
+      '/inicio', '/pedidos/oc', '/pedidos/oc?estado=BORRADOR', '/pedidos/op/4', '/fabricacion', '/fabricacion/tablero',
+      '/fabricacion/ordenes', '/fabricacion/par/OF19-0001', '/inventario', '/reportes/diario', '/cartera', '/tv',
+    ]) {
+      expect(puedeVerRuta('CONSULTA', url)).withContext(url).toBeTrue();
+    }
+  });
+
+  it('aterriza en el panel de inicio', () => {
+    expect(rutaInicial('CONSULTA')).toBe('/inicio');
+  });
+});
+
+describe('puedeEditar / esSoloConsulta', () => {
+  it('solo CONSULTA es de solo lectura', () => {
+    expect(esSoloConsulta('CONSULTA')).toBeTrue();
+    expect(puedeEditar('CONSULTA')).toBeFalse();
+    for (const rol of ['ADMIN', 'GERENTE', 'CLIENTE', 'STAGE', 'JEFE_CORTE', 'ESTACION', 'OPERARIO', null, undefined]) {
+      expect(esSoloConsulta(rol)).toBeFalse();
+      expect(puedeEditar(rol)).toBeTrue();
+    }
+  });
+
+  it('los demás roles acotados siguen con su lista de rutas', () => {
+    expect(puedeVerRuta('ESTACION', '/fabricacion/estacion')).toBeTrue();
+    expect(puedeVerRuta('ESTACION', '/pedidos/oc')).toBeFalse();
+    expect(puedeVerRuta('ADMIN', '/pedidos/oc/nueva')).toBeTrue();
   });
 });

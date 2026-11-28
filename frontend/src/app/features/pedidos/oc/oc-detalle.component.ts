@@ -7,7 +7,7 @@ import { PedidosApi } from '../../../core/api/pedidos.api';
 import { LineasApi, Linea } from '../../../core/api/lineas.api';
 import { OrdenCompra, OCLinea, EstadoOP, ResumenCosteoOC } from '../../../core/api/models/pedidos.models';
 import { AuthService } from '../../../core/auth/auth.service';
-import { puedeVerSeccion } from '../../../core/auth/modulos';
+import { puedeEditar, puedeVerSeccion } from '../../../core/auth/modulos';
 import { ToastService } from '../../../core/notificaciones/toast.service';
 import { badgeOC, badgeOP } from './estado-badge';
 import { destinoAlEditar, hoyColombia } from './oc-crear.util';
@@ -37,7 +37,7 @@ interface LineaEdit {
         <div class="kv"><span class="k">OC cliente</span><span class="v">{{ o.ocCliente || '—' }}</span></div>
         @if (o.paraStock) { <div class="kv"><span class="k">Tipo</span><span class="v">Pedido de mínimos (para stock)</span></div> }
         <div class="kv"><span class="k">Fecha del pedido del cliente</span><span class="v">
-          @if (o.estado === 'ANULADA') { {{ o.fechaPedidoCliente ? o.fechaPedidoCliente.slice(0, 10) : '—' }} }
+          @if (o.estado === 'ANULADA' || !puedeEditar) { {{ o.fechaPedidoCliente ? o.fechaPedidoCliente.slice(0, 10) : '—' }} }
           @else {
             <input class="input fecha-pedido-cliente" type="date" style="max-width:180px" aria-label="Fecha del pedido del cliente"
                    [max]="hoy" [value]="o.fechaPedidoCliente ? o.fechaPedidoCliente.slice(0, 10) : ''" [disabled]="guardandoFechaPedido()"
@@ -46,7 +46,7 @@ interface LineaEdit {
           <span class="cell-sub subido-erp"> Subido al ERP: {{ o.fecha | date:'dd/MM/yyyy' }}</span>
         </span></div>
         <div class="kv"><span class="k">Fecha de entrega</span><span class="v">
-          @if (o.estado === 'ANULADA') { {{ o.fechaEntrega ? o.fechaEntrega.slice(0, 10) : '—' }} }
+          @if (o.estado === 'ANULADA' || !puedeEditar) { {{ o.fechaEntrega ? o.fechaEntrega.slice(0, 10) : '—' }} }
           @else {
             <input class="input fecha-entrega" type="date" style="max-width:180px" aria-label="Fecha de entrega"
                    [value]="o.fechaEntrega ? o.fechaEntrega.slice(0, 10) : ''" [disabled]="guardandoFecha()"
@@ -165,10 +165,12 @@ interface LineaEdit {
             }
             <button class="btn btn-accent" type="button" [title]="emisores().length ? '' : 'Ninguna línea tiene datos de emisor configurados'" [class.is-loading]="generandoPdf()" [disabled]="generandoPdf() || !emisores().length" (click)="descargarProforma()">Cotización PDF</button>
           }
-          <button class="btn btn-primary" type="button" [class.is-loading]="accion()" [disabled]="accion()" (click)="confirmar()">Confirmar OC</button>
-          <button class="btn btn-ghost" type="button" [disabled]="accion()" (click)="entrarEdicion()">Editar</button>
+          @if (puedeEditar) {
+            <button class="btn btn-primary" type="button" [class.is-loading]="accion()" [disabled]="accion()" (click)="confirmar()">Confirmar OC</button>
+            <button class="btn btn-ghost" type="button" [disabled]="accion()" (click)="entrarEdicion()">Editar</button>
+          }
         </div>
-      } @else if (o.estado === 'CONFIRMADA') {
+      } @else if (o.estado === 'CONFIRMADA' && puedeEditar) {
         <div class="drawer-foot">
           <button class="btn btn-accent" type="button" [class.is-loading]="accion()" [disabled]="accion()" (click)="generarOP()">Generar OP</button>
         </div>
@@ -225,6 +227,8 @@ export class OcDetalleComponent implements OnInit {
   oc = signal<OrdenCompra | null>(null);
   costeo = signal<ResumenCosteoOC | null>(null);
   // Gates por sección: el nivel de cada una vive en NIVEL_SECCION (modulos.ts).
+  /** Solo consulta: sin confirmar, editar, generar OP ni cambiar fechas. */
+  readonly puedeEditar = puedeEditar(this.auth.rol());
   readonly puedeVerCosteo = puedeVerSeccion(this.auth.rol(), 'costo-utilidad-oc');
   readonly puedeVerProforma = puedeVerSeccion(this.auth.rol(), 'proforma-oc');
   readonly puedeVerLinea = puedeVerSeccion(this.auth.rol(), 'linea-pedido');

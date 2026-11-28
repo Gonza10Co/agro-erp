@@ -1,5 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ClientesApi } from '../../core/api/clientes.api';
+import { AuthService } from '../../core/auth/auth.service';
+import { puedeEditar } from '../../core/auth/modulos';
 import { Cliente } from '../../core/api/models/pedidos.models';
 import { DrawerComponent } from '../../shared/ui/drawer/drawer.component';
 import { ConfirmarAccionComponent } from '../../shared/ui/confirmar-accion/confirmar-accion.component';
@@ -19,10 +21,12 @@ import { ClienteFormComponent } from './cliente-form.component';
             <span class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></span>
             Mostrar inactivos
           </label>
+          @if (puedeEditar) {
           <button class="btn btn-primary" type="button" (click)="abrir()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
             Nuevo cliente
           </button>
+          }
         </div>
       </div>
 
@@ -53,6 +57,7 @@ import { ClienteFormComponent } from './cliente-form.component';
                     <td>{{ c.tipoCredito }}</td>
                     <td><span class="badge badge-neutral"><span class="dot"></span>{{ c.estadoCartera }}</span></td>
                     <td class="cell-actions" style="text-align:right;white-space:nowrap">
+                      @if (puedeEditar) {
                       <button class="btn btn-ghost btn-sm" type="button" (click)="editarCliente(c)">Editar</button>
                       @if (c.activo) {
                         <app-confirmar-accion
@@ -63,6 +68,7 @@ import { ClienteFormComponent } from './cliente-form.component';
                           (confirmar)="desactivar(c)" />
                       } @else {
                         <button class="btn btn-ghost btn-sm" type="button" (click)="reactivar(c)">Reactivar</button>
+                      }
                       }
                     </td>
                   </tr>
@@ -81,6 +87,8 @@ import { ClienteFormComponent } from './cliente-form.component';
 })
 export class ClientesListComponent {
   private readonly api = inject(ClientesApi);
+  /** Solo consulta: sin crear, editar, desactivar ni reactivar. */
+  readonly puedeEditar = puedeEditar(inject(AuthService).rol());
   clientes = signal<Cliente[]>([]);
   cargando = signal(true);
   drawerAbierto = signal(false);

@@ -249,6 +249,7 @@ const ALCANCE_ROL: Record<string, NivelLiberacion> = {
   STAGE: 'EN_STAGE',
   JEFE_CORTE: 'ENTREGADO',
   ESTACION: 'ENTREGADO',
+  CONSULTA: 'ENTREGADO',
 };
 
 function alcanceRol(rol: string | null | undefined): NivelLiberacion {
@@ -272,9 +273,32 @@ interface AccesoRol {
    * de fabricación, no las OF ni el consumo). Sin lista, vale todo el módulo.
    */
   rutas?: readonly RegExp[];
+  /**
+   * Pantallas NEGADAS aunque su módulo esté permitido: las que solo sirven para
+   * escribir (crear un pedido, pistolear en la estación). Las usa el rol de solo consulta.
+   */
+  rutasNegadas?: readonly RegExp[];
   /** A dónde aterriza el rol (y a dónde lo devuelve el guard). */
   rutaInicial: string;
 }
+
+/**
+ * Secciones que son SOLO acciones de escritura (botones o pantallas de alta). El rol de
+ * solo consulta no las ve. Las de lectura (costos, proforma, PDF, proyección, piloto,
+ * corte, reasignaciones como historial…) sí.
+ */
+const SECCIONES_DE_ESCRITURA: readonly Seccion[] = [
+  'calidad-en-planta',
+  'ajuste-pt',
+  'ajuste-mp',
+  'recalcular-requerimiento',
+  'operar-produccion',
+  'ocp-manual',
+  'ocp-anular',
+  'factura-servicio',
+  'venta-segundas',
+  'devolver-borrador-oc',
+];
 
 const ACCESO_ROL: Record<string, AccesoRol> = {
   // Jefe de corte (2026-10-05): la orden de corte del día y sus avances. Nada de
@@ -289,6 +313,22 @@ const ACCESO_ROL: Record<string, AccesoRol> = {
     secciones: ['piloto', 'calidad-en-planta', 'production-by-day'],
     rutas: [/^\/fabricacion\/estacion$/, /^\/fabricacion\/ordenes$/, /^\/fabricacion\/tablero$/, /^\/fabricacion\/production-by-day$/, /^\/fabricacion\/par\/[^/]+$/, /^\/tv$/],
     rutaInicial: '/fabricacion/estacion',
+  },
+  // Solo consulta (2026-11-28): un asesor externo y, luego, "consulta de inventario".
+  // Ve lo ENTREGADO, como la gerencia, menos administración (usuarios y operarios).
+  // Las secciones que solo son botones de escritura quedan fuera (así se esconden
+  // solas). Espejo de la lista CONSULTA en `acceso-por-rol.ts`: el backend le da 403
+  // a toda escritura de todos modos.
+  CONSULTA: {
+    modulos: (Object.keys(NIVEL_MODULO) as Modulo[]).filter((m) => m !== 'administracion'),
+    secciones: (Object.keys(NIVEL_SECCION) as Seccion[]).filter((s) => !SECCIONES_DE_ESCRITURA.includes(s)),
+    rutasNegadas: [
+      /^\/pedidos\/oc\/nueva$/,
+      /^\/catalog\/bom\/[^/]+\/editar$/,
+      /^\/fabricacion\/(estacion|operario|guarnicion)$/,
+      /^\/fabricacion\/of\/[^/]+\/consumo$/,
+    ],
+    rutaInicial: '/inicio',
   },
 };
 
@@ -327,10 +367,32 @@ export function puedeVerModulo(rol: string | null | undefined, modulo: Modulo): 
  * para el resto manda el módulo y la sección. La URL se compara sin query string.
  */
 export function puedeVerRuta(rol: string | null | undefined, url: string | null | undefined): boolean {
-  const rutas = accesoRol(rol)?.rutas;
-  if (!rutas || !url) return true;
+  const acceso = accesoRol(rol);
+  if (!acceso || !url) return true;
   const limpia = url.split('?')[0].split('#')[0];
-  return rutas.some((r) => r.test(limpia));
+  if (acceso.rutasNegadas?.some((r) => r.test(limpia))) return false;
+  return !acceso.rutas || acceso.rutas.some((r) => r.test(limpia));
+}
+
+/**
+ * Roles de solo lectura. Espejo de `ROLES_SOLO_CONSULTA` en
+ * `backend/src/common/guards/acceso-por-rol.ts`, que es el que de verdad manda (403).
+ */
+export const ROLES_SOLO_CONSULTA: readonly string[] = ['CONSULTA'];
+
+/** Mensaje para el 403 de un usuario de solo consulta. */
+export const MENSAJE_SOLO_CONSULTA = 'Tu usuario es de solo consulta: no puede hacer cambios.';
+
+export function esSoloConsulta(rol: string | null | undefined): boolean {
+  return !!rol && ROLES_SOLO_CONSULTA.includes(rol);
+}
+
+/**
+ * ¿El rol puede escribir? Gate central de los botones de acción (crear, confirmar,
+ * anular, generar, despachar, facturar, pagar…). Solo esconde: el backend manda.
+ */
+export function puedeEditar(rol: string | null | undefined): boolean {
+  return !esSoloConsulta(rol);
 }
 
 /** Ruta de aterrizaje según el rol (a dónde enviar si cae en una ruta no permitida). */

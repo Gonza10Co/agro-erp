@@ -4,7 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ComprasApi } from '../../core/api/compras.api';
 import { AuthService } from '../../core/auth/auth.service';
-import { puedeVerSeccion } from '../../core/auth/modulos';
+import { puedeEditar, puedeVerSeccion } from '../../core/auth/modulos';
 import { Requerimiento, ResultadoGenerarOrdenes } from '../../core/api/models/compras.models';
 
 @Component({
@@ -34,7 +34,7 @@ import { Requerimiento, ResultadoGenerarOrdenes } from '../../core/api/models/co
               }
             </div>
           </div>
-          @if (puedeGenerar()) {
+          @if (puedeGenerar() && puedeEditar) {
             <button class="btn btn-primary" type="button" [class.is-loading]="generando()"
               [disabled]="generando()" (click)="generar()">Generar órdenes de compra</button>
           } @else if (r.estado === 'CON_ORDEN') {
@@ -128,6 +128,8 @@ export class RequerimientoComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   // El amarre de insumos es la Entrega 4: se muestra en su demo, no antes.
   readonly puedeVerAmarre = puedeVerSeccion(inject(AuthService).rol(), 'amarre-insumos');
+  /** Solo consulta: esconde los botones que escriben. */
+  readonly puedeEditar = puedeEditar(inject(AuthService).rol());
   req = signal<Requerimiento | null>(null);
   estado = signal<'cargando' | 'ok' | 'error'>('cargando');
   generando = signal(false);

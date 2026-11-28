@@ -1,6 +1,8 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ProveedoresApi, Proveedor } from '../../core/api/proveedores.api';
+import { AuthService } from '../../core/auth/auth.service';
+import { puedeEditar } from '../../core/auth/modulos';
 import { DrawerComponent } from '../../shared/ui/drawer/drawer.component';
 import { ConfirmarAccionComponent } from '../../shared/ui/confirmar-accion/confirmar-accion.component';
 
@@ -18,10 +20,12 @@ import { ConfirmarAccionComponent } from '../../shared/ui/confirmar-accion/confi
             <span class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></span>
             Mostrar inactivos
           </label>
+          @if (puedeEditar) {
           <button class="btn btn-primary" type="button" (click)="abrirNuevo()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
             Nuevo proveedor
           </button>
+          }
         </div>
       </div>
 
@@ -54,6 +58,7 @@ import { ConfirmarAccionComponent } from '../../shared/ui/confirmar-accion/confi
                       }
                     </td>
                     <td class="cell-actions">
+                      @if (puedeEditar) {
                       <button class="btn btn-ghost btn-sm" type="button" (click)="abrirEditar(p)">Editar</button>
                       @if (p.activo) {
                         <app-confirmar-accion
@@ -64,6 +69,7 @@ import { ConfirmarAccionComponent } from '../../shared/ui/confirmar-accion/confi
                           (confirmar)="desactivar(p)" />
                       } @else {
                         <button class="btn btn-ghost btn-sm" type="button" (click)="reactivar(p)">Reactivar</button>
+                      }
                       }
                     </td>
                   </tr>
@@ -99,6 +105,8 @@ import { ConfirmarAccionComponent } from '../../shared/ui/confirmar-accion/confi
 })
 export class ProveedoresListComponent {
   private readonly api = inject(ProveedoresApi);
+  /** Solo consulta: sin crear, editar, desactivar ni reactivar. */
+  readonly puedeEditar = puedeEditar(inject(AuthService).rol());
   proveedores = signal<Proveedor[]>([]);
   cargando = signal(true);
   drawerAbierto = signal(false);

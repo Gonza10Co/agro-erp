@@ -2,6 +2,8 @@ import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angula
 import { DatePipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CarteraApi } from '../../core/api/cartera.api';
+import { AuthService } from '../../core/auth/auth.service';
+import { puedeEditar } from '../../core/auth/modulos';
 import { CarteraItem } from '../../core/api/models/pedidos.models';
 import { DrawerComponent } from '../../shared/ui/drawer/drawer.component';
 import { RegistrarPagoComponent } from './registrar-pago.component';
@@ -47,7 +49,7 @@ import { RegistrarPagoComponent } from './registrar-pago.component';
                       @if (i.vencida) { <span class="badge badge-error"><span class="dot"></span>Vencida</span> }
                       @else { <span class="badge badge-neutral"><span class="dot"></span>Al día</span> }
                     </td>
-                    <td><button class="btn btn-primary btn-sm" type="button" (click)="abrir(i)">Registrar pago</button></td>
+                    <td>@if (puedeEditar) { <button class="btn btn-primary btn-sm" type="button" (click)="abrir(i)">Registrar pago</button> }</td>
                   </tr>
                 }
               </tbody>
@@ -75,6 +77,8 @@ import { RegistrarPagoComponent } from './registrar-pago.component';
 })
 export class CarteraListComponent implements OnInit {
   private readonly api = inject(CarteraApi);
+  /** Solo consulta: esconde los botones que escriben. */
+  readonly puedeEditar = puedeEditar(inject(AuthService).rol());
   private readonly destroyRef = inject(DestroyRef);
   items = signal<CarteraItem[]>([]);
   cargando = signal(true);
