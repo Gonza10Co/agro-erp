@@ -212,4 +212,22 @@ describe('ShellComponent', () => {
     expect(host.textContent).toContain('Estación');
     expect(host.querySelector('a.brand')?.getAttribute('href')).toBe('/fabricacion/estacion');
   });
+
+  it('CONSULTA ve lo entregado sin administración, ni estación ni cargas de inventario', () => {
+    const payload = btoa(JSON.stringify({ sub: 5, username: 'asesor', role: 'CONSULTA' }));
+    localStorage.setItem('accessToken', `x.${payload}.y`);
+    const { host } = crear();
+    const items = [...host.querySelectorAll('.nav-item .nav-label')].map((e) => e.textContent?.trim());
+    for (const visible of ['Órdenes de producción', 'Inventario', 'Reporte diario', 'Tablero por estaciones', 'Control de corte']) {
+      expect(items.some((t) => t?.startsWith(visible))).withContext(visible).toBeTrue();
+    }
+    expect(items).not.toContain('Estación');
+    expect(items).not.toContain('Usuarios');
+    expect(items).not.toContain('Operarios');
+    expect(items.some((t) => t?.startsWith('Carga y ajuste'))).toBeFalse();
+    expect(host.querySelector('a[href="/administracion/usuarios"]')).toBeNull();
+    expect(host.querySelector('a[href="/fabricacion/estacion"]')).toBeNull();
+    expect(host.querySelector('.user-meta small')?.textContent?.trim()).toBe('Consulta');
+    expect(host.querySelector('a.brand')?.getAttribute('href')).toBe('/inicio');
+  });
 });

@@ -2,6 +2,8 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { PedidosApi } from '../../../core/api/pedidos.api';
+import { AuthService } from '../../../core/auth/auth.service';
+import { puedeEditar } from '../../../core/auth/modulos';
 import { EstadoDemora, EstadoOC, OrdenCompra, PedidosExport } from '../../../core/api/models/pedidos.models';
 import { DrawerComponent } from '../../../shared/ui/drawer/drawer.component';
 import { OcDetalleComponent } from './oc-detalle.component';
@@ -62,10 +64,12 @@ import { downloadOrdersPdf } from './oc-list-pdf';
           >
             {{ imprimiendo() ? 'Preparando…' : 'Imprimir pedidos' }}
           </button>
+          @if (puedeEditar) {
           <a class="btn btn-primary" routerLink="/pedidos/oc/nueva">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
             Nueva OC
           </a>
+          }
         </div>
       </div>
 
@@ -225,6 +229,8 @@ import { downloadOrdersPdf } from './oc-list-pdf';
 })
 export class OcListComponent {
   private readonly api = inject(PedidosApi);
+  /** Solo consulta: sin "Nueva OC". */
+  readonly puedeEditar = puedeEditar(inject(AuthService).rol());
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   ocs = signal<OrdenCompra[]>([]);

@@ -9,6 +9,8 @@ import localeEsCO from '@angular/common/locales/es-CO';
 // alterar cómo formatea el resto del sistema.
 registerLocaleData(localeEsCO);
 import { CorteApi } from '../../core/api/corte.api';
+import { AuthService } from '../../core/auth/auth.service';
+import { puedeEditar } from '../../core/auth/modulos';
 import {
   LABEL_ESTADO_CORTE,
   ORDEN_ESTADOS_CORTE,
@@ -34,7 +36,7 @@ import {
             </div>
           </div>
           <div class="acciones">
-            @if (o.siguienteEstado) {
+            @if (o.siguienteEstado && puedeEditar) {
               <button class="btn btn-primary" (click)="pedirAvance(o)" [disabled]="guardando()">
                 {{ guardando() ? 'Guardando…' : 'Pasar a ' + label(o.siguienteEstado) }}
               </button>
@@ -157,7 +159,7 @@ import {
         <!-- Avances -->
         <div class="sec-head">
           <h3 class="sec">Avances de corte</h3>
-          @if (o.estado !== 'ANULADA') {
+          @if (o.estado !== 'ANULADA' && puedeEditar) {
             <button class="btn btn-sm" (click)="abrirAvance()">Registrar avance</button>
           }
         </div>
@@ -326,6 +328,8 @@ import {
 })
 export class CorteOrdenDetalleComponent implements OnInit {
   private readonly api = inject(CorteApi);
+  /** Solo consulta: esconde los botones que escriben. */
+  readonly puedeEditar = puedeEditar(inject(AuthService).rol());
   private readonly route = inject(ActivatedRoute);
 
   readonly orden = signal<OrdenCorteDetalle | null>(null);

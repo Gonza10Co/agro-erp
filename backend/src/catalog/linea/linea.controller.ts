@@ -11,7 +11,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { esRolAcotado } from '../../common/guards/acceso-por-rol';
+import { esRolAcotado, esRolSoloConsulta } from '../../common/guards/acceso-por-rol';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -27,14 +27,15 @@ export class LineaController {
   // Solo activas por defecto (selects, BOM, wizard de OC); `?incluirInactivas=true`
   // es opt-in para la pantalla de maestros, que necesita verlas para reactivarlas.
   // Un rol acotado (JEFE_CORTE) solo recibe lo que usa su filtro por línea: nada de
-  // razón social, NIT ni datos de pago.
+  // razón social, NIT ni datos de pago. El rol de solo consulta ve la línea completa.
   @Get() async listar(
     @Req() req: any,
     @Query('incluirInactivas', new ParseBoolPipe({ optional: true }))
     incluirInactivas?: boolean,
   ) {
     const lineas = await this.lineas.listar(incluirInactivas);
-    if (!esRolAcotado(req?.user?.role)) return lineas;
+    const rol = req?.user?.role;
+    if (!esRolAcotado(rol) || esRolSoloConsulta(rol)) return lineas;
     return lineas.map(({ id, codigo, nombre, activo }) => ({ id, codigo, nombre, activo }));
   }
   @Get(':id') obtener(@Param('id', ParseIntPipe) id: number) {

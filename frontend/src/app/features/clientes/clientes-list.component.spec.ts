@@ -2,6 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { ClientesListComponent } from './clientes-list.component';
 import { ClientesApi } from '../../core/api/clientes.api';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 
 describe('ClientesListComponent', () => {
   let apiMock: { listar: jasmine.Spy };
@@ -11,10 +13,25 @@ describe('ClientesListComponent', () => {
     ])) };
     TestBed.configureTestingModule({
       imports: [ClientesListComponent],
-      providers: [{ provide: ClientesApi, useValue: apiMock }],
+      providers: [{ provide: ClientesApi, useValue: apiMock }, provideHttpClient(), provideHttpClientTesting()],
     });
     return TestBed.createComponent(ClientesListComponent);
   }
+
+  it('un usuario de solo consulta ve la lista sin Nuevo, Editar ni Desactivar', () => {
+    localStorage.setItem('accessToken', `x.${btoa(JSON.stringify({ sub: 5, username: 'asesor', role: 'CONSULTA' }))}.y`);
+    try {
+      const fixture = setup();
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.textContent).toContain('ACME');
+      expect(host.textContent).not.toContain('Nuevo cliente');
+      expect(host.textContent).not.toContain('Editar');
+      expect(host.querySelector('app-confirmar-accion')).toBeNull();
+    } finally {
+      localStorage.removeItem('accessToken');
+    }
+  });
 
   it('carga los clientes al iniciar y los expone', () => {
     const fixture = setup();
@@ -57,7 +74,7 @@ describe('ClientesListComponent', () => {
       };
       TestBed.configureTestingModule({
         imports: [ClientesListComponent],
-        providers: [{ provide: ClientesApi, useValue: api }],
+        providers: [{ provide: ClientesApi, useValue: api }, provideHttpClient(), provideHttpClientTesting()],
       });
       const fixture = TestBed.createComponent(ClientesListComponent);
       fixture.detectChanges();

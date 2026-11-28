@@ -47,6 +47,14 @@ async function main() {
     update: {},
     create: { name: 'ESTACION' },
   });
+  // CONSULTA: solo lectura (2026-11-28). Ve todo lo entregado y no cambia nada; primer
+  // usuario, un asesor externo. Lista blanca en common/guards/acceso-por-rol.ts.
+  // SQL equivalente para prod: INSERT INTO "Role"(name) VALUES ('CONSULTA') ON CONFLICT (name) DO NOTHING;
+  await prisma.role.upsert({
+    where: { name: 'CONSULTA' },
+    update: {},
+    create: { name: 'CONSULTA' },
+  });
   const stage = await prisma.role.upsert({
     where: { name: 'STAGE' },
     update: {},

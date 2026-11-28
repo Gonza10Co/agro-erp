@@ -154,7 +154,7 @@ const GRUPO_POR_RUTA: [string, GrupoNav][] = [
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
           </button>
           <div class="nav-items">
-          @if (puedeVer('fabricacion') && puedeVerSec('piloto')) {
+          @if (puedeVer('fabricacion') && puedeVerSec('piloto') && puedeIr('/fabricacion/estacion')) {
           <a class="nav-item" routerLink="/fabricacion/estacion" routerLinkActive="is-active" title="Estación (piloto)">
             <span class="nav-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/><path d="M9 7h6M9 10h6M9 13h3"/></svg></span>
             <span class="nav-label">Estación</span>
@@ -337,7 +337,7 @@ export class ShellComponent {
   readonly usuario = this.auth.usuario();
   readonly iniciales = (this.usuario?.username ?? '?').slice(0, 2).toUpperCase();
   readonly rolLabel =
-    ({ ADMIN: 'Administración', GERENTE: 'Gerencia', VENTAS: 'Ventas', CLIENTE: 'Cliente', STAGE: 'Stage', JEFE_CORTE: 'Jefe de corte', ESTACION: 'Estación' } as Record<string, string>)[
+    ({ ADMIN: 'Administración', GERENTE: 'Gerencia', VENTAS: 'Ventas', CLIENTE: 'Cliente', STAGE: 'Stage', JEFE_CORTE: 'Jefe de corte', ESTACION: 'Estación', CONSULTA: 'Consulta' } as Record<string, string>)[
       this.usuario?.role ?? ''
     ] ?? (this.usuario?.role ?? '');
 

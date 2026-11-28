@@ -15,7 +15,7 @@ import {
 import { LABEL_CELULA } from '../../core/api/models/fabricacion.models';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
-import { puedeVerSeccion } from '../../core/auth/modulos';
+import { puedeEditar, puedeVerSeccion } from '../../core/auth/modulos';
 import { descargarXlsx } from '../../shared/xlsx/xlsx-mini';
 import {
   InventoryFilters,
@@ -58,9 +58,11 @@ import {
           @if (puedeAjustarMp) {
             <a class="btn" routerLink="/inventario/ajuste-mp">Carga y ajuste de materiales</a>
           }
+          @if (puedeEditar) {
           <button class="btn btn-primary" (click)="formAbierto.set(!formAbierto())">
             {{ formAbierto() ? 'Cerrar' : 'Movimiento de materia prima' }}
           </button>
+          }
         </div>
       </div>
 
@@ -278,6 +280,8 @@ export class InventarioConsolidadoComponent implements OnInit {
   private readonly lineasApi = inject(LineasApi);
   private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);
+  /** Solo consulta: sin movimiento manual de materia prima. */
+  readonly puedeEditar = puedeEditar(this.auth.rol());
 
   readonly puedeAjustarPt = puedeVerSeccion(this.auth.rol(), 'ajuste-pt');
   readonly puedeAjustarMp = puedeVerSeccion(this.auth.rol(), 'ajuste-mp');

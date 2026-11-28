@@ -7,6 +7,16 @@
 > Última actualización: **2026-10-05** · Stack: Angular 19 + signals · NestJS + Prisma · PostgreSQL
 > Deploy: front → Vercel · back → Railway (ver memoria `urls-produccion`).
 >
+> **👁️ ROL CONSULTA, SOLO LECTURA (2026-11-28), en `feat/read-only-role`, sin desplegar.** Para un
+> asesor externo (y luego "consulta de inventario"). Backend: rol acotado en `acceso-por-rol.ts`,
+> pasa `/auth` y cualquier `GET` menos `/usuarios`; de los POST solo los que no escriben
+> (`orders/delivery-estimate` y las dos vistas previas del ajuste de inventario). Los `@Roles`
+> siguen mandando (no ve el reporte comercial). Un barrido de todos los controladores
+> (`consulta-endpoints.spec.ts`) falla si se abre una escritura nueva. Front: ve lo ENTREGADO
+> menos administración, sin las secciones que solo son botones, con `puedeEditar(rol)` en las
+> pantallas principales y el 403 como "Tu usuario es de solo consulta". En prod falta el rol:
+> `INSERT INTO "Role"(name) VALUES ('CONSULTA') ON CONFLICT (name) DO NOTHING;` y crear el usuario.
+>
 > **📆 PRODUCCIÓN POR DÍA (2026-11-25), en prod.** `/fabricacion/production-by-day` (menú
 > Planta): pares distintos que ENTRARON a cada estación en un día cualquiera (civil de Bogotá),
 > con inferidos aparte, primera y última hora, y desglose por OF, producto y talla.
