@@ -41,6 +41,15 @@ describe('errorToastInterceptor', () => {
     expect(toast.error).toHaveBeenCalledWith(MENSAJE_SOLO_CONSULTA);
   });
 
+  it('en 403 de una LECTURA del usuario de solo consulta no dice que intentó cambiar algo', () => {
+    sesion('CONSULTA');
+    http.get('http://localhost:3001/reports/commercial').subscribe({ next: () => {}, error: () => {} });
+    httpMock
+      .expectOne('http://localhost:3001/reports/commercial')
+      .flush({ message: 'Forbidden resource' }, { status: 403, statusText: 'Forbidden' });
+    expect(toast.error).not.toHaveBeenCalledWith(MENSAJE_SOLO_CONSULTA);
+  });
+
   it('en 403 de otro rol muestra el mensaje del backend', () => {
     sesion('CLIENTE');
     http.post('http://localhost:3001/usuarios', {}).subscribe({ next: () => {}, error: () => {} });

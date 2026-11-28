@@ -98,7 +98,8 @@ describe('CONSULTA contra los controladores reales', () => {
   it('no se le abre nada que hoy restrinja un @Roles (y esos @Roles sí tienen su guard)', () => {
     const restringidos = todos.filter((e) => e.roles?.length);
     for (const e of restringidos) {
-      expect(e.roles).not.toContain('CONSULTA');
+      // Única excepción, a propósito (Gonza, 28-nov): el reporte comercial es lectura.
+      if (!(e.metodo === 'GET' && e.ruta.includes('commercial'))) expect(e.roles).not.toContain('CONSULTA');
       // Un @Roles sin RolesGuard sería decorativo: el rol pasaría por la lista blanca.
       if (e.metodo === 'GET') expect({ ruta: e.ruta, conRolesGuard: e.conRolesGuard }).toEqual({ ruta: e.ruta, conRolesGuard: true });
     }

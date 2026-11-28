@@ -443,7 +443,7 @@ export function puedeReasignarPares(rol: string | null | undefined): boolean {
  * Espejo de `ROLES_COMMERCIAL_REPORT` en `backend/src/reportes/commercial-report.service.ts`,
  * que es el que de verdad manda (403 al resto).
  */
-export const ROLES_COMMERCIAL_REPORT: readonly string[] = ['ADMIN', 'GERENTE', 'CLIENTE', 'STAGE'];
+export const ROLES_COMMERCIAL_REPORT: readonly string[] = ['ADMIN', 'GERENTE', 'CLIENTE', 'STAGE', 'CONSULTA'];
 
 export function canSeeCommercialReport(rol: string | null | undefined): boolean {
   return !!rol && ROLES_COMMERCIAL_REPORT.includes(rol) && puedeVerSeccion(rol, 'commercial-report');

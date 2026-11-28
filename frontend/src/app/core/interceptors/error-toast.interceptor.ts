@@ -22,7 +22,8 @@ export const errorToastInterceptor: HttpInterceptorFn = (req, next) => {
       if (err.status !== 401 && !esLogin && !req.context.get(SIN_TOAST_ERROR) && !esRafagaSinRed(err)) {
         // Un usuario de solo consulta que llega a una escritura (botón que no se alcanzó
         // a esconder): mensaje claro en vez del "Forbidden resource" crudo.
-        const soloConsulta = err.status === 403 && esSoloConsulta(auth.rol());
+        // Un GET negado (p. ej. una pantalla con @Roles) no es "hacer cambios": mensaje normal.
+        const soloConsulta = err.status === 403 && req.method !== 'GET' && esSoloConsulta(auth.rol());
         toast.error(soloConsulta ? MENSAJE_SOLO_CONSULTA : mensajeDeError(err));
       }
       return throwError(() => err);

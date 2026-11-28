@@ -343,11 +343,11 @@ describe('CONSULTA (solo lectura)', () => {
     }
   });
 
-  it('no opera lotes, no reasigna pares, no programa corte ni ve el reporte comercial (los @Roles mandan)', () => {
+  it('no opera lotes, no reasigna pares, no programa corte (los @Roles mandan); sí ve el reporte comercial', () => {
     expect(puedeOperarLote('CONSULTA')).toBeFalse();
     expect(puedeReasignarPares('CONSULTA')).toBeFalse();
     expect(puedeProgramarCorte('CONSULTA')).toBeFalse();
-    expect(canSeeCommercialReport('CONSULTA')).toBeFalse();
+    expect(canSeeCommercialReport('CONSULTA')).toBeTrue(); // pedido de Gonza, 28-nov
   });
 
   it('las pantallas que solo escriben quedan negadas; las de lectura no', () => {
