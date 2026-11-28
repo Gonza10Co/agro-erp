@@ -49,7 +49,42 @@ export const LISTA_BLANCA_ROL: Readonly<Record<string, readonly ReglaAcceso[]>> 
     // "Algo pasó con este par": el catálogo tipificado de daños.
     { metodos: ['GET'], ruta: /^\/calidad\/tipos-dano\/?$/ },
   ],
+  // Solo consulta (2026-11-28): un asesor externo (y luego "consulta de inventario").
+  // Ve todo lo entregado y no cambia nada. Ojo: esta lista solo ABRE la puerta del rol
+  // acotado; los `@Roles` de cada handler siguen mandando encima (reporte comercial,
+  // opciones de reasignación, OF disponibles para corte y `auth/admin-only` le dan 403).
+  CONSULTA: [
+    // Sesión: login, `auth/me` y la renovación silenciosa (`auth/refresh`). El refresh
+    // rota su token de sesión: es la única escritura que el rol hace, y es de sesión.
+    { metodos: '*', ruta: /^\/auth(\/|$)/ },
+    // Cualquier lectura, MENOS usuarios: además de su `@Roles('ADMIN')`, se cierra acá
+    // para que un cambio de decorador no le abra la lista de accesos. Se revisaron los
+    // GET de todos los controladores (2026-11-28): ninguno escribe ni gasta consecutivos.
+    { metodos: ['GET'], ruta: /^\/(?!usuarios(\/|$))/ },
+    // POST que en realidad son lecturas (cálculos con un cuerpo demasiado grande para
+    // la URL). Revisados uno por uno: ninguno toca la base más allá de leer.
+    //  · Fecha de entrega sugerida: corre la proyección con el borrador de último en
+    //    la cola, en memoria (`ProyeccionService.estimarEntrega`).
+    { metodos: ['POST'], ruta: /^\/orders\/delivery-estimate\/?$/ },
+    //  · Vista previa del ajuste por conteo físico (PT y materia prima): resuelve las
+    //    filas contra el catálogo y los saldos y devuelve el resumen. Aplicarlo
+    //    (`pt/ajuste`, `material/ajuste`) sigue cerrado.
+    { metodos: ['POST'], ruta: /^\/inventario\/(pt|material)\/ajuste\/previsualizar\/?$/ },
+    // NO se abren (escriben aunque suenen a lectura): `catalog/productos/obtener-o-crear`
+    // (crea el producto configurado si no existe) y `ops/:id/requerimiento` (recalcula
+    // y guarda el requerimiento con consecutivo y reservas de MP).
+  ],
 };
+
+/** Roles de solo lectura: acotados, pero ven los mismos datos que la gerencia. */
+export const ROLES_SOLO_CONSULTA: readonly string[] = ['CONSULTA'];
+
+export function esRolSoloConsulta(rol: string | null | undefined): boolean {
+  return !!rol && ROLES_SOLO_CONSULTA.includes(rol);
+}
+
+/** Mensaje del 403 para el rol de solo consulta (el front lo muestra tal cual). */
+export const MENSAJE_SOLO_CONSULTA = 'Tu usuario es de solo consulta: no puede hacer cambios';
 
 /** ¿El rol tiene lista blanca? (o sea, ¿es un rol acotado?) */
 export function esRolAcotado(rol: string | null | undefined): boolean {

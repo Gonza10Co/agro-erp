@@ -3,6 +3,8 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 import { of } from 'rxjs';
 import { OcListComponent } from './oc-list.component';
 import { PedidosApi } from '../../../core/api/pedidos.api';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 
 const OC_FILA = {
   id: 7, consecutivo: 12, clienteId: 1, fecha: '2026-06-01T00:00:00.000Z', estado: 'CONFIRMADA',
@@ -22,11 +24,29 @@ describe('OcListComponent', () => {
       providers: [
         { provide: PedidosApi, useValue: apiMock },
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(query) } } },
       ],
     });
     return TestBed.createComponent(OcListComponent);
   }
+
+  it('"Nueva OC" se esconde al usuario de solo consulta', () => {
+    const host = () => {
+      const f = setup();
+      f.detectChanges();
+      return f.nativeElement as HTMLElement;
+    };
+    expect(host().querySelector('a[href="/pedidos/oc/nueva"]')).not.toBeNull();
+    TestBed.resetTestingModule();
+    localStorage.setItem('accessToken', `x.${btoa(JSON.stringify({ sub: 5, username: 'asesor', role: 'CONSULTA' }))}.y`);
+    try {
+      expect(host().querySelector('a[href="/pedidos/oc/nueva"]')).toBeNull();
+    } finally {
+      localStorage.removeItem('accessToken');
+    }
+  });
 
   it('carga las OCs al iniciar y las expone', () => {
     const fixture = setup();

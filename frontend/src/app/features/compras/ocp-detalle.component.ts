@@ -5,7 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ComprasApi } from '../../core/api/compras.api';
 import { OcpDetalle } from '../../core/api/models/compras.models';
 import { AuthService } from '../../core/auth/auth.service';
-import { puedeVerSeccion } from '../../core/auth/modulos';
+import { puedeEditar, puedeVerSeccion } from '../../core/auth/modulos';
 import { DrawerComponent } from '../../shared/ui/drawer/drawer.component';
 import { RegistrarRecepcionComponent } from './registrar-recepcion.component';
 import { RegistrarDevolucionComponent } from './registrar-devolucion.component';
@@ -41,10 +41,10 @@ import { badgeOcp } from './ocp-badge';
             </div>
           </div>
           <div class="ph-actions">
-            @if (o.estado !== 'COMPLETA' && o.estado !== 'ANULADA') {
+            @if (puedeEditar && o.estado !== 'COMPLETA' && o.estado !== 'ANULADA') {
               <button class="btn btn-primary" type="button" (click)="drawer.set('recepcion')">Registrar recepción</button>
             }
-            @if (hayRecibido() && o.estado !== 'ANULADA') {
+            @if (puedeEditar && hayRecibido() && o.estado !== 'ANULADA') {
               <button class="btn btn-ghost" type="button" (click)="drawer.set('devolucion')">Devolución a proveedor</button>
             }
             @if (puedeAnularOcp && anulable()) {
@@ -151,6 +151,8 @@ import { badgeOcp } from './ocp-badge';
 export class OcpDetalleComponent implements OnInit {
   private readonly api = inject(ComprasApi);
   private readonly auth = inject(AuthService);
+  /** Solo consulta: sin recepciones ni devoluciones. */
+  readonly puedeEditar = puedeEditar(this.auth.rol());
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
 

@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import * as request from 'supertest';
 import { JwtStrategy } from '../../auth/jwt.strategy';
 import { JwtAuthGuard } from './jwt-auth.guard';
-import { esRolAcotado, rolPuedeLlamar } from './acceso-por-rol';
+import { esRolAcotado, esRolSoloConsulta, MENSAJE_SOLO_CONSULTA, rolPuedeLlamar } from './acceso-por-rol';
 
 describe('rolPuedeLlamar (lista blanca de roles acotados)', () => {
   it('los roles sin lista blanca pasan siempre (no rompe a nadie)', () => {
@@ -114,6 +114,65 @@ describe('ESTACION (la tablet de la estación)', () => {
   });
 });
 
+describe('CONSULTA (solo lectura)', () => {
+  it('es un rol acotado y de solo consulta', () => {
+    expect(esRolAcotado('CONSULTA')).toBe(true);
+    expect(esRolSoloConsulta('CONSULTA')).toBe(true);
+    for (const rol of ['ADMIN', 'GERENTE', 'CLIENTE', 'JEFE_CORTE', 'ESTACION', null]) {
+      expect(esRolSoloConsulta(rol)).toBe(false);
+    }
+  });
+
+  it('entra, renueva la sesión y lee cualquier cosa', () => {
+    expect(rolPuedeLlamar('CONSULTA', 'POST', '/auth/login')).toBe(true);
+    expect(rolPuedeLlamar('CONSULTA', 'POST', '/auth/refresh')).toBe(true);
+    expect(rolPuedeLlamar('CONSULTA', 'GET', '/auth/me')).toBe(true);
+    for (const ruta of [
+      '/pedidos/oc', '/pedidos/oc/:id', '/pedidos/oc/:id/costeo', '/pedidos/oc/export', '/pedidos/op',
+      '/fabricacion/of', '/fabricacion/tablero', '/inventario/consolidado', '/inventario/movimientos',
+      '/reportes/diario', '/clientes', '/cartera', '/facturas/:id', '/compras/ordenes', '/dashboard',
+      '/catalog/lineas', '/corte/tablero', '/indicadores', '/proveedores', '/operarios', '/',
+    ]) {
+      expect(rolPuedeLlamar('CONSULTA', 'GET', ruta)).toBe(true);
+    }
+  });
+
+  it('solo los POST que son lecturas: fecha de entrega y vistas previas del ajuste', () => {
+    expect(rolPuedeLlamar('CONSULTA', 'POST', '/orders/delivery-estimate')).toBe(true);
+    expect(rolPuedeLlamar('CONSULTA', 'POST', '/inventario/pt/ajuste/previsualizar')).toBe(true);
+    expect(rolPuedeLlamar('CONSULTA', 'POST', '/inventario/material/ajuste/previsualizar')).toBe(true);
+    // Aplicar el ajuste sí escribe.
+    expect(rolPuedeLlamar('CONSULTA', 'POST', '/inventario/pt/ajuste')).toBe(false);
+    expect(rolPuedeLlamar('CONSULTA', 'POST', '/inventario/material/ajuste')).toBe(false);
+  });
+
+  it('niega toda escritura', () => {
+    const escrituras: Array<[string, string]> = [
+      ['POST', '/pedidos/oc'], ['PATCH', '/pedidos/oc/:id'], ['POST', '/pedidos/oc/:id/confirmar'],
+      ['POST', '/pedidos/oc/:id/unconfirm'], ['DELETE', '/pedidos/oc/:id'], ['POST', '/pedidos/op/desde-oc/:ocId'],
+      ['POST', '/pedidos/op/:id/anular'], ['POST', '/fabricacion/of'], ['POST', '/fabricacion/of/:id/nacer'],
+      ['POST', '/fabricacion/par/:codigo/avanzar'], ['PATCH', '/fabricacion/estaciones/:codigo'],
+      ['POST', '/despachos'], ['POST', '/facturas'], ['POST', '/cartera/pagos'], ['POST', '/compras/ordenes'],
+      ['POST', '/ops/:id/requerimiento'], ['POST', '/catalog/productos/obtener-o-crear'],
+      ['PUT', '/reportes/metas'], ['PUT', '/reportes/calendario'], ['POST', '/inventario/material/movimiento'],
+      ['PATCH', '/clientes/:id'], ['DELETE', '/catalog/referencias-abm/marcas/:refMarcaId'],
+    ];
+    for (const [metodo, ruta] of escrituras) {
+      expect(rolPuedeLlamar('CONSULTA', metodo, ruta)).toBe(false);
+    }
+  });
+
+  it('no ve los usuarios, ni por mayúsculas ni por `..`', () => {
+    expect(rolPuedeLlamar('CONSULTA', 'GET', '/usuarios')).toBe(false);
+    expect(rolPuedeLlamar('CONSULTA', 'GET', '/usuarios/roles')).toBe(false);
+    expect(rolPuedeLlamar('CONSULTA', 'GET', '/USUARIOS')).toBe(false);
+    expect(rolPuedeLlamar('CONSULTA', 'GET', '/clientes/../usuarios')).toBe(false);
+    expect(rolPuedeLlamar('CONSULTA', 'POST', '/usuarios')).toBe(false);
+    // Un prefijo parecido no es la lista de usuarios.
+    expect(rolPuedeLlamar('CONSULTA', 'GET', '/usuariosx')).toBe(true);
+  });
+});
+
 // Montaje real (Express + passport-jwt + el guard), sin base de datos: comprueba
 // que el filtro mira la ruta que Nest de verdad despacha y responde 403.
 @UseGuards(JwtAuthGuard)
@@ -137,6 +196,13 @@ class FacturasFalsoController {
 }
 
 @UseGuards(JwtAuthGuard)
+@Controller('usuarios')
+class UsuariosFalsoController {
+  // Sin @Roles a propósito: la lista blanca sola debe cerrarle la puerta a CONSULTA.
+  @Get() listar() { return []; }
+}
+
+@UseGuards(JwtAuthGuard)
 @Controller('fabricacion')
 class FabricacionFalsoController {
   @Post('of') crearOf() { return { ok: true }; }
@@ -155,7 +221,7 @@ describe('JwtAuthGuard + lista blanca (montaje HTTP)', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [JwtModule.register({})],
-      controllers: [CorteFalsoController, LineasFalsoController, FacturasFalsoController, FabricacionFalsoController],
+      controllers: [CorteFalsoController, LineasFalsoController, FacturasFalsoController, FabricacionFalsoController, UsuariosFalsoController],
       providers: [
         JwtStrategy,
         { provide: ConfigService, useValue: { getOrThrow: () => SECRETO } },
@@ -190,6 +256,20 @@ describe('JwtAuthGuard + lista blanca (montaje HTTP)', () => {
     await request(app.getHttpServer()).post('/fabricacion/of').set('Authorization', `Bearer ${t}`).expect(403);
     await request(app.getHttpServer()).patch('/fabricacion/estaciones/CIERRE').set('Authorization', `Bearer ${t}`).expect(403);
     await request(app.getHttpServer()).get('/facturas').set('Authorization', `Bearer ${t}`).expect(403);
+  });
+
+  it('CONSULTA lee, pero toda escritura y los usuarios le dan 403 con mensaje claro', async () => {
+    const t = token('CONSULTA');
+    const srv = app.getHttpServer();
+    await request(srv).get('/facturas').set('Authorization', `Bearer ${t}`).expect(200);
+    await request(srv).get('/fabricacion/hoy').set('Authorization', `Bearer ${t}`).expect(200);
+    await request(srv).get('/catalog/lineas').set('Authorization', `Bearer ${t}`).expect(200);
+    const r = await request(srv).post('/fabricacion/of').set('Authorization', `Bearer ${t}`).expect(403);
+    expect(r.body.message).toBe(MENSAJE_SOLO_CONSULTA);
+    await request(srv).post('/fabricacion/par/OF19-0001/avanzar').set('Authorization', `Bearer ${t}`).expect(403);
+    await request(srv).post('/corte/ordenes/7/avances').set('Authorization', `Bearer ${t}`).expect(403);
+    await request(srv).patch('/catalog/lineas/1/desactivar').set('Authorization', `Bearer ${t}`).expect(403);
+    await request(srv).get('/usuarios').set('Authorization', `Bearer ${t}`).expect(403);
   });
 
   it('los demás roles siguen igual', async () => {

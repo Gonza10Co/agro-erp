@@ -10,7 +10,7 @@ import { ComprasApi } from '../../../core/api/compras.api';
 import { RequerimientoResumen } from '../../../core/api/models/compras.models';
 import { FabricacionApi } from '../../../core/api/fabricacion.api';
 import { AuthService } from '../../../core/auth/auth.service';
-import { puedeVerSeccion } from '../../../core/auth/modulos';
+import { puedeEditar, puedeVerSeccion } from '../../../core/auth/modulos';
 import { badgeOP } from '../oc/estado-badge';
 import {
   resumenAmarre, filasPorTalla, filasPorBodega, despachadoTotal, reservadoTotal,
@@ -52,7 +52,7 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
               }
             </div>
           </div>
-          @if (o.estado === 'AMARRADA' || o.estado === 'CREADA' || despachable() || ((puedeOperarProduccion || puedeRecalcular) && requerible())) {
+          @if (puedeEditar && (o.estado === 'AMARRADA' || o.estado === 'CREADA' || despachable() || ((puedeOperarProduccion || puedeRecalcular) && requerible()))) {
             <div class="page-actions">
               @if (despachable() && puedeOperarProduccion && !despachoAbierto()) {
                 <button class="btn btn-primary" type="button" [disabled]="accion()" (click)="abrirDespacho()">Despachar</button>
@@ -63,7 +63,7 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
               @if (requerible() && puedeRecalcular) {
                 <button class="btn btn-secondary" type="button" [class.is-loading]="accion()" [disabled]="accion()" (click)="requerir()">Calcular requerimientos</button>
               }
-              @if (o.estado === 'AMARRADA' || o.estado === 'CREADA') {
+              @if ((o.estado === 'AMARRADA' || o.estado === 'CREADA') && puedeEditar) {
                 <button class="btn btn-secondary" type="button" [class.is-loading]="accion()" [disabled]="accion()" (click)="anular()">Anular OP</button>
               }
             </div>
@@ -374,6 +374,8 @@ export class OpDetalleComponent implements OnInit {
   // Gates por sección (NIVEL_SECCION es el tablero: acá no se decide el nivel).
   // Separados a propósito: el amarre y su recálculo ya son del cliente, mientras
   // que generar OF y despachar siguen siendo piso de planta.
+  /** Solo consulta: sin despachar, generar OF, recalcular ni anular. */
+  readonly puedeEditar = puedeEditar(this.auth.rol());
   readonly puedeOperarProduccion = puedeVerSeccion(this.auth.rol(), 'operar-produccion');
   readonly puedeVerAmarre = puedeVerSeccion(this.auth.rol(), 'amarre-insumos');
   readonly puedeRecalcular = puedeVerSeccion(this.auth.rol(), 'recalcular-requerimiento');

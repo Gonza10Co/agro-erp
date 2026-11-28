@@ -1,6 +1,6 @@
 import { ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { rolPuedeLlamar } from './acceso-por-rol';
+import { esRolSoloConsulta, MENSAJE_SOLO_CONSULTA, rolPuedeLlamar } from './acceso-por-rol';
 
 /**
  * Autentica el JWT y, de una vez, aplica la lista blanca de los roles acotados
@@ -24,7 +24,9 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     const ruta: string = req?.route?.path ?? req?.path ?? req?.url ?? '';
     const rol: string | undefined = (autenticado as any)?.role;
     if (!rolPuedeLlamar(rol, req?.method ?? 'GET', ruta)) {
-      throw new ForbiddenException('Tu rol no tiene acceso a esta parte del sistema');
+      throw new ForbiddenException(
+        esRolSoloConsulta(rol) ? MENSAJE_SOLO_CONSULTA : 'Tu rol no tiene acceso a esta parte del sistema',
+      );
     }
     return autenticado;
   }

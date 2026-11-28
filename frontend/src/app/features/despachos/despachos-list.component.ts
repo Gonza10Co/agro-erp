@@ -3,6 +3,8 @@ import { DatePipe } from '@angular/common';
 import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DespachosApi } from '../../core/api/despachos.api';
+import { AuthService } from '../../core/auth/auth.service';
+import { puedeEditar } from '../../core/auth/modulos';
 import { FacturasApi } from '../../core/api/facturas.api';
 import { DespachoListItem } from '../../core/api/models/pedidos.models';
 import { deliveryLabel } from '../../shared/dispatch/dispatch-labels';
@@ -32,7 +34,7 @@ import { deliveryLabel } from '../../shared/dispatch/dispatch-labels';
                   <td>
                     @if (d.factura) {
                       <button class="btn btn-ghost btn-sm" type="button" (click)="verFactura()">FAC-{{ d.factura.consecutivo }}</button>
-                    } @else {
+                    } @else if (puedeEditar) {
                       <button class="btn btn-primary btn-sm" type="button" [class.is-loading]="facturando() === d.id" [disabled]="facturando() !== null" (click)="facturar(d)">Facturar</button>
                     }
                   </td>
@@ -57,6 +59,8 @@ import { deliveryLabel } from '../../shared/dispatch/dispatch-labels';
 })
 export class DespachosListComponent implements OnInit {
   private readonly api = inject(DespachosApi);
+  /** Solo consulta: esconde los botones que escriben. */
+  readonly puedeEditar = puedeEditar(inject(AuthService).rol());
   private readonly facturasApi = inject(FacturasApi);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);

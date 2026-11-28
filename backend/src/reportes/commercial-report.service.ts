@@ -11,7 +11,7 @@ import {
 } from './commercial-report-core';
 
 /** Quién ve el reporte comercial: gerencia, comercial (usuarios de la fábrica) y la demo. */
-export const ROLES_COMMERCIAL_REPORT = ['ADMIN', 'GERENTE', 'CLIENTE', 'STAGE'];
+export const ROLES_COMMERCIAL_REPORT = ['ADMIN', 'GERENTE', 'CLIENTE', 'STAGE', 'CONSULTA'];
 
 export interface CommercialQuery {
   /** 'YYYY-MM-DD' inclusive */
