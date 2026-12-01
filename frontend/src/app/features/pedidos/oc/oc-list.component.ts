@@ -12,7 +12,7 @@ import { descargarXlsx } from '../../../shared/xlsx/xlsx-mini';
 import { hojasPedidos, nombreArchivoPedidos } from './oc-export.util';
 import { dispatchDetail, partialDispatch } from '../../../shared/dispatch/dispatch-labels';
 import {
-  EMPTY_FILTERS, FilterChip, ORDER_STATUSES, OrderFilters, activeFilterChips, applyOrderFilters,
+  EMPTY_FILTERS, FilterChip, OrderFilters, STATUS_TABS, statusCounts, activeFilterChips, applyOrderFilters,
   filterOptions, filtersFromParams, filtersToParams, isDelayed, orderTotals, removeFilter,
 } from './oc-filters.util';
 import { downloadOrdersPdf } from './oc-list-pdf';
@@ -25,7 +25,7 @@ import { downloadOrdersPdf } from './oc-list-pdf';
     <div class="page">
       <div class="page-header" style="display:flex;align-items:center;justify-content:space-between">
         <div><div class="ph-title">Órdenes de Compra</div></div>
-        <div style="display:flex;gap:.5rem;align-items:center">
+        <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">
           <button
             class="btn"
             type="button"
@@ -109,13 +109,6 @@ import { downloadOrdersPdf } from './oc-list-pdf';
                 @for (o of options().lines; track o.id) { <option [value]="o.id" [selected]="filters().lineId === o.id">{{ o.label }}</option> }
               </select>
             </label>
-            <label class="f-field">
-              <span>Estado</span>
-              <select class="input" (change)="setFilters({ status: $any($event.target).value || null })">
-                <option value="" [selected]="!filters().status">Todos</option>
-                @for (e of statuses; track e) { <option [value]="e" [selected]="filters().status === e">{{ statusLabel(e) }}</option> }
-              </select>
-            </label>
             <div class="f-field">
               <span>Fecha del pedido</span>
               <div class="f-range">
@@ -163,6 +156,14 @@ import { downloadOrdersPdf } from './oc-list-pdf';
         </div></div>
       } @else {
         <div class="card">
+          <div class="tabs status-tabs" role="tablist" aria-label="Estado del pedido">
+            @for (t of statusTabs; track t.label) {
+              <button class="tab" type="button" role="tab" [attr.aria-selected]="filters().status === t.status"
+                (click)="setStatus(t.status)">
+                {{ t.label }}<span class="badge badge-count">{{ fmt(counts()[t.status ?? 'ALL']) }}</span>
+              </button>
+            }
+          </div>
           <div class="table-scroll">
             <table class="data">
               <thead><tr><th>OC</th><th>Cliente</th><th>Fecha</th><th>Entrega</th><th class="num">Pares</th><th>Días</th><th>Estado</th><th>OP</th></tr></thead>
@@ -211,6 +212,9 @@ import { downloadOrdersPdf } from './oc-list-pdf';
     </app-drawer>
   `,
   styles: [`
+    .status-tabs{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding:0 var(--sp-2)}
+    .status-tabs .tab{flex:0 0 auto;white-space:nowrap}
+    .status-tabs .tab[aria-selected="false"] .badge-count{background:var(--surface-sunken);color:var(--text-muted)}
     .desp-parcial{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin-top:var(--sp-1)}
     .filters{padding:var(--sp-3) var(--sp-4);margin-bottom:var(--sp-3)}
     .filters-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:var(--sp-3)}
@@ -241,7 +245,7 @@ export class OcListComponent {
   descargando = signal(false);
   imprimiendo = signal(false);
   errorDescarga = signal<string | null>(null);
-  readonly statuses = ORDER_STATUSES;
+  readonly statusTabs = STATUS_TABS;
   tituloDrawer = computed(() => {
     const s = this.seleccionada();
     return s ? `OC #${s.consecutivo}` : '';
@@ -259,6 +263,9 @@ export class OcListComponent {
   /** Vista de la tabla con todos los filtros (demoradas: la más quedada arriba). */
   ocsVista = computed(() => applyOrderFilters(this.ocs(), this.filters()));
 
+  /** Conteo de cada pestaña con los demás filtros aplicados. */
+  counts = computed(() => statusCounts(this.ocs(), this.filters()));
+
   /** Totales de lo que se está viendo. */
   totals = computed(() => orderTotals(this.ocsVista()));
 
@@ -271,11 +278,12 @@ export class OcListComponent {
     });
   }
 
+  /** La pestaña manda sobre el estado ("Todas" = null, como cuando no había filtro). */
+  setStatus(status: EstadoOC | null): void { this.setFilters({ status }); }
   setClient(texto: string): void { this.setFilters({ client: texto }); }
   removeChip(c: FilterChip): void { this.setFilters(removeFilter(this.filters(), c.key)); }
   clearFilters(): void { this.setFilters({ ...EMPTY_FILTERS }); }
   toId(v: string): number | null { const n = Number(v); return v && Number.isInteger(n) ? n : null; }
-  statusLabel(e: EstadoOC): string { return badgeOC(e).label; }
   fmt(n: number): string { return n.toLocaleString('es-CO'); }
 
   private readonly claseDemora: Record<EstadoDemora, string> = {

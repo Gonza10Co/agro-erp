@@ -6,6 +6,7 @@ import { Cliente } from '../../core/api/models/pedidos.models';
 import { DrawerComponent } from '../../shared/ui/drawer/drawer.component';
 import { ConfirmarAccionComponent } from '../../shared/ui/confirmar-accion/confirmar-accion.component';
 import { ClienteFormComponent } from './cliente-form.component';
+import { clientPhones } from '../../shared/format/phones';
 
 @Component({
   selector: 'app-clientes-list',
@@ -44,7 +45,7 @@ import { ClienteFormComponent } from './cliente-form.component';
         <div class="card">
           <div class="table-scroll">
             <table class="data">
-              <thead><tr><th>NIT</th><th>Nombre</th><th>Ciudad</th><th>Crédito</th><th>Cartera</th><th></th></tr></thead>
+              <thead><tr><th>NIT</th><th>Nombre</th><th>Ciudad</th><th>Teléfono</th><th>Crédito</th><th>Cartera</th><th></th></tr></thead>
               <tbody>
                 @for (c of visibles(); track c.id) {
                   <tr [class.is-inactive]="!c.activo">
@@ -54,6 +55,7 @@ import { ClienteFormComponent } from './cliente-form.component';
                       @if (!c.activo) { <span class="badge badge-neutral" style="margin-left:var(--sp-2)"><span class="dot"></span>Inactivo</span> }
                     </td>
                     <td class="cell-sub">{{ c.ciudad || '—' }}</td>
+                    <td class="cell-sub">{{ phones(c) || '—' }}</td>
                     <td>{{ c.tipoCredito }}</td>
                     <td><span class="badge badge-neutral"><span class="dot"></span>{{ c.estadoCartera }}</span></td>
                     <td class="cell-actions" style="text-align:right;white-space:nowrap">
@@ -89,6 +91,8 @@ export class ClientesListComponent {
   private readonly api = inject(ClientesApi);
   /** Solo consulta: sin crear, editar, desactivar ni reactivar. */
   readonly puedeEditar = puedeEditar(inject(AuthService).rol());
+  /** Hasta 3 teléfonos en una celda: "300 · 310 · 608". */
+  readonly phones = clientPhones;
   clientes = signal<Cliente[]>([]);
   cargando = signal(true);
   drawerAbierto = signal(false);

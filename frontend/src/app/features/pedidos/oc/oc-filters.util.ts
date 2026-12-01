@@ -119,6 +119,34 @@ export function applyOrderFilters(ocs: OrdenCompra[], f: OrderFilters): OrdenCom
   return f.delayed ? lista.slice().sort((a, b) => (b.diasDemora ?? 0) - (a.diasDemora ?? 0)) : lista;
 }
 
+/**
+ * Pestañas de estado arriba de la tabla (pedido de David, gerente, 01-dic). Reemplazan el
+ * desplegable "Estado": la pestaña ES `filters.status` y vive en la URL (`?status=`).
+ * "Todas" (status null) es la pestaña por defecto: era lo que se veía sin filtro.
+ */
+export interface StatusTab { status: EstadoOC | null; label: string; }
+
+export const STATUS_TABS: StatusTab[] = [
+  { status: 'BORRADOR', label: 'Borrador' },
+  { status: 'CONFIRMADA', label: 'Confirmadas' },
+  { status: 'EN_PRODUCCION', label: 'En producción' },
+  { status: 'CERRADA', label: 'Cerradas' },
+  { status: 'ANULADA', label: 'Anuladas' },
+  { status: null, label: 'Todas' },
+];
+
+export type StatusCounts = Record<EstadoOC | 'ALL', number>;
+
+/** Conteo por pestaña: respeta todos los demás filtros, ignorando solo el de estado. */
+export function statusCounts(ocs: OrdenCompra[], f: OrderFilters): StatusCounts {
+  const counts: StatusCounts = { BORRADOR: 0, CONFIRMADA: 0, EN_PRODUCCION: 0, CERRADA: 0, ANULADA: 0, ALL: 0 };
+  for (const oc of applyOrderFilters(ocs, { ...f, status: null })) {
+    counts[oc.estado] = (counts[oc.estado] ?? 0) + 1;
+    counts.ALL += 1;
+  }
+  return counts;
+}
+
 export interface OrderTotals { orders: number; pairs: number; dispatched: number; pending: number; }
 
 /** Pares de un pedido: pedidos, despachados y lo que falta (anulado o cerrado no deja pendiente). */

@@ -1,4 +1,5 @@
 import { OCLinea, OrdenCompra } from '../../../core/api/models/pedidos.models';
+import { clientPhones } from '../../../shared/format/phones';
 
 /**
  * Modelo de la cotización/proforma que se imprime desde una OC en BORRADOR.
@@ -89,7 +90,7 @@ export function armarProforma(oc: OrdenCompra, emisor: EmisorProforma, ahora: Da
     emisor,
     clienteNombre: oc.cliente?.nombre ?? '',
     clienteNit: oc.cliente?.nit ?? '',
-    clienteTel: oc.cliente?.telefono ?? null,
+    clienteTel: clientPhones(oc.cliente),
     entrega: oc.direccionDespacho ?? null,
     lineas,
     tallas,

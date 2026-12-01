@@ -53,8 +53,11 @@ export async function descargarProformaPdf(p: Proforma): Promise<void> {
     doc.text(etiqueta, MARGEN, y);
     doc.setTextColor(...TINTA);
     doc.setFont('helvetica', 'normal');
-    doc.text(valor, MARGEN + doc.getTextWidth(etiqueta) + 2, y);
-    y += 6;
+    // Un valor largo (p. ej. tres teléfonos) se parte en renglones en vez de salirse de la hoja.
+    const x = MARGEN + doc.getTextWidth(etiqueta) + 2;
+    const partes: string[] = doc.splitTextToSize(valor, ANCHO - MARGEN - x);
+    doc.text(partes, x, y);
+    y += 6 * partes.length;
   };
   dato('Cliente:', `${p.clienteNombre} · NIT/CC ${p.clienteNit}`);
   if (p.clienteTel) dato('Tel:', p.clienteTel);

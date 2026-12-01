@@ -1,5 +1,6 @@
 import { Factura, FacturaLinea, LineaEmisor } from '../../core/api/models/pedidos.models';
 import { deliveryLabel, partialDispatchLabel } from '../../shared/dispatch/dispatch-labels';
+import { clientPhones } from '../../shared/format/phones';
 
 /**
  * Modelo de la factura impresa (PDF). Lógica pura, testeable sin DOM ni jsPDF:
@@ -134,7 +135,7 @@ export function buildInvoicePdf(f: Factura): InvoicePdf {
       nit: c?.nit ?? '',
       direccion: c?.direccion ?? null,
       ciudad: c?.ciudad ?? null,
-      telefono: c?.telefono ?? null,
+      telefono: clientPhones(c),
     },
     referencia: d ? `DSP-${d.consecutivo} · OP-${d.op?.consecutivo} · OC-${d.op?.oc?.consecutivo}` : null,
     entrega: d ? deliveryLabel(d.deliveryNumber, d.isFinal) : null,

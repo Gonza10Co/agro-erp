@@ -9,7 +9,7 @@ describe('ClientesListComponent', () => {
   let apiMock: { listar: jasmine.Spy };
   function setup() {
     apiMock = { listar: jasmine.createSpy('listar').and.returnValue(of([
-      { id: 1, nit: '900', nombre: 'ACME', ciudad: 'Ibagué', tipoCredito: 'CONTADO', estadoCartera: 'AL_DIA', activo: true },
+      { id: 1, nit: '900', nombre: 'ACME', ciudad: 'Ibagué', telefono: '3001', telefono3: '6082', tipoCredito: 'CONTADO', estadoCartera: 'AL_DIA', activo: true },
     ])) };
     TestBed.configureTestingModule({
       imports: [ClientesListComponent],
@@ -31,6 +31,14 @@ describe('ClientesListComponent', () => {
     } finally {
       localStorage.removeItem('accessToken');
     }
+  });
+
+  it('muestra la columna Teléfono con los que haya separados por " · "', () => {
+    const fixture = setup();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(Array.from(host.querySelectorAll('thead th')).map((t) => t.textContent)).toContain('Teléfono');
+    expect(host.querySelector('tbody tr')?.textContent).toContain('3001 · 6082');
   });
 
   it('carga los clientes al iniciar y los expone', () => {
