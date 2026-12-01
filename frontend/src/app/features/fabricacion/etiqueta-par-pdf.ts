@@ -246,7 +246,9 @@ export async function boxLabelPdf(d: DatosCaja) {
 
   const f = d.fecha;
   const fecha = `${String(f.getDate()).padStart(2, '0')}/${String(f.getMonth() + 1).padStart(2, '0')}/${f.getFullYear()}`;
-  doc.setFont('helvetica', 'normal'); // todo en Arial (Helvetica): Valen, 28-nov
-  line(`${d.codigo}  ·  empacado ${fecha}`, ancho / 2, 27.8, 55, 6, 5);
+  // Todo en Arial (Helvetica) y en negrilla: en la térmica, la letra delgada de 6 pt
+  // salía borrosa (Valen, 28-nov y 1-dic). La fecha se queda visible (Mauricio, 30-nov).
+  doc.setFont('helvetica', 'bold');
+  line(`${d.codigo}  ·  empacado ${fecha}`, ancho / 2, 27.9, 55, 7, 5.5);
   return doc;
 }
