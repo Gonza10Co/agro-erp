@@ -174,6 +174,29 @@ export function esDeLaFabrica(p: ParDetalle): boolean {
   return !!oc.paraStock || (!!nit && NITS_FABRICA.some((f) => nit.startsWith(f)));
 }
 
+/**
+ * Color de la bota para el sticker (David vía Valen, 1-dic): la opción COLOR del
+ * configurador si existe; si no, el que trae el nombre del producto ("ALPACA CAFÉ",
+ * "SUELA AZUL"); y si el nombre no dice color, NEGRO, que es la mayoría.
+ */
+// \b de JS no entiende tildes ("CAFÉ" + espacio no es frontera): se delimita a mano.
+const palabra = (raiz: string) => new RegExp(`(^|[^A-ZÁÉÍÓÚÑ])${raiz}($|[^A-ZÁÉÍÓÚÑ])`);
+const COLORES_EN_NOMBRE: readonly [RegExp, string][] = [
+  [palabra('CAF[EÉ]'), 'CAFÉ'],
+  [palabra('AZUL'), 'AZUL'],
+  [palabra('GRIS'), 'GRIS'],
+  [palabra('MIEL'), 'MIEL'],
+  [palabra('BLANC[OA]'), 'BLANCO'],
+  [palabra('NEGR[OA]'), 'NEGRO'],
+];
+
+export function colorDePar(p: ParDetalle): string {
+  const opcion = p.productoConfigurado?.opciones?.find((o) => o.opcion.grupoOpcion.codigo === 'COLOR')?.opcion.nombre;
+  if (opcion) return opcion;
+  const nombre = (p.productoConfigurado?.nombreComercial ?? '').toUpperCase();
+  return COLORES_EN_NOMBRE.find(([re]) => re.test(nombre))?.[1] ?? 'NEGRO';
+}
+
 export function datosCajaDePar(p: ParDetalle, fecha = new Date()): DatosCaja {
   return {
     codigo: p.codigo,
@@ -182,9 +205,7 @@ export function datosCajaDePar(p: ParDetalle, fecha = new Date()): DatosCaja {
     producto: p.productoConfigurado?.nombreComercial ?? '',
     marca: p.productoConfigurado?.marca?.nombre ?? '',
     // El color es una opción del configurador, no un campo del producto.
-    color:
-      p.productoConfigurado?.opciones?.find((o) => o.opcion.grupoOpcion.codigo === 'COLOR')?.opcion
-        .nombre ?? '',
+    color: colorDePar(p),
     // ⚠️ Asunción hasta que JP/Mauricio respondan (plan 2026-09-11, pregunta 2):
     // una segunda no lleva marquilla ni va al cliente del pedido, así que el
     // sticker sale sin cliente y con la marca SEGUNDA bien visible.
