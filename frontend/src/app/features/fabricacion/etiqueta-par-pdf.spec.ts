@@ -201,8 +201,8 @@ describe('sticker de la caja sin el nombre de la fábrica', () => {
     of: { consecutivo: 1, op: { oc } },
   });
 
-  it('un pedido de distribuidor conserva su nombre', () => {
-    expect(datosCajaDePar(par({ paraStock: false, cliente: { nombre: 'CALZATODO SA', nit: '800123456' } })).cliente).toBe('CALZATODO SA');
+  it('ningún sticker lleva cliente, tampoco los de distribuidor (JP, 1-dic)', () => {
+    expect(datosCajaDePar(par({ paraStock: false, cliente: { nombre: 'CALZATODO SA', nit: '800123456' } })).cliente).toBe('');
   });
 
   it('un pedido a nombre de la fábrica sale sin cliente (también con dígito de verificación)', () => {
