@@ -203,7 +203,7 @@ import { ConfigEstacion, leerConfig, guardarConfig } from './config-estacion';
 
         <!-- ── Stickers de caja que no salieron solos (pistolazos sin señal o impresión fallida) ── -->
         @if (esPT() && stickersPendientes().length) {
-          <div class="stickers-pend" role="status">
+          <div class="stickers-pend" role="status" style="margin-bottom:var(--sp-3);padding:var(--sp-3);border-radius:var(--r-lg);border:2px solid var(--warning)">
             <div class="rech-cab">
               <div class="ph-title">Stickers de caja por imprimir ({{ stickersPendientes().length }})</div>
               @if (stickersPendientes().length > 1) {
@@ -374,7 +374,7 @@ import { ConfigEstacion, leerConfig, guardarConfig } from './config-estacion';
               @if (r.sticker) {
                 <div class="sticker-acc">
                   <button class="btn btn-sm" type="button" (click)="imprimirSticker(r.sticker)">{{ stickerAuto() ? 'Volver a imprimir el sticker de la caja' : 'Imprimir sticker de la caja' }} 🏷️</button>
-                  <a class="bajar-pdf" href="" (click)="$event.preventDefault(); bajarSticker(r.sticker)">bajar PDF</a>
+                  <a class="bajar-pdf cell-sub" href="" (click)="$event.preventDefault(); bajarSticker(r.sticker)">bajar PDF</a>
                 </div>
               }
               @if (r.tanda?.length) {
@@ -399,12 +399,8 @@ import { ConfigEstacion, leerConfig, guardarConfig } from './config-estacion';
     .adelanto-fila .tanda{width:90px;height:48px}
     .adelanto .btn-sm{align-self:flex-start}
     .scan-nacer{margin-top:var(--sp-5);padding-top:var(--sp-3);border-top:var(--bw) solid var(--border)}
-    .check-auto{flex-direction:row !important;align-items:center;gap:var(--sp-2) !important;font-size:var(--text-body) !important;color:var(--text) !important}
-    .check-auto input{width:22px;height:22px}
-    .sticker-acc{display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap}
-    .bajar-pdf{font-size:var(--text-caption);color:var(--text-subtle)}
-    .stickers-pend{margin-bottom:var(--sp-3);padding:var(--sp-3) var(--sp-4);border-radius:var(--r-lg);border:2px solid var(--warning);background:var(--surface)}
-    .stickers-lista{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-2)}
+    .config .check-auto{flex-direction:row;align-items:center}
+    .sticker-acc,.stickers-lista{display:flex;gap:var(--sp-2);align-items:center;flex-wrap:wrap}
     .res-error-imp{color:var(--error);font-weight:var(--fw-semibold);margin-top:var(--sp-2)}
     .config{display:flex;flex-direction:column;gap:var(--sp-3)}
     .config label,.scan-label,.of-sel{display:flex;flex-direction:column;gap:var(--sp-1);font-size:var(--text-caption);color:var(--text-subtle)}
