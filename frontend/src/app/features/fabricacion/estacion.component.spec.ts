@@ -1,7 +1,7 @@
 import { TestBed, fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { EstacionComponent, CLAVE_CONFIG, guardarConfig, leerConfig } from './estacion.component';
+import { EstacionComponent, CLAVE_CONFIG, CLAVE_STICKERS_EN_VUELO, CLAVE_STICKERS_PENDIENTES, guardarConfig, leerConfig } from './estacion.component';
 import { AuthService } from '../../core/auth/auth.service';
 import { environment } from '../../../environments/environment';
 import { CLAVE_PENDIENTES, CLAVE_RECHAZADOS, ESPERA_SERVIDOR_MS, OfflineScanQueueService } from '../../core/offline/offline-scan-queue.service';
@@ -616,6 +616,8 @@ describe('EstacionComponent: sticker de la caja al escanear', () => {
     localStorage.removeItem(CLAVE_CONFIG);
     localStorage.removeItem(CLAVE_PENDIENTES);
     localStorage.removeItem(CLAVE_RECHAZADOS);
+    localStorage.removeItem(CLAVE_STICKERS_PENDIENTES);
+    localStorage.removeItem(CLAVE_STICKERS_EN_VUELO);
     borrarRespaldos();
   }
   beforeEach(limpiar);
@@ -679,8 +681,10 @@ describe('EstacionComponent: sticker de la caja al escanear', () => {
     expect(ctx.imprimir.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({ codigo: 'OF1-0001', talla: '40', cliente: 'Cliente' }));
     // El botón manual se queda, con el respaldo de bajar el PDF.
     const el = ctx.fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Imprimir sticker de la caja');
+    // Con el automático prendido el botón es para REimprimir: no sale doble por costumbre.
+    expect(el.textContent).toContain('Volver a imprimir el sticker de la caja');
     expect(el.querySelector('.bajar-pdf')).toBeTruthy();
+    expect(localStorage.getItem(CLAVE_STICKERS_EN_VUELO)).toBeNull();
 
     // Reintento idempotente que el servidor marca repetido: no imprime.
     pistolazo(ctx, 'OF1-0001', terminado('OF1-0001', { repetido: true }));
@@ -704,6 +708,9 @@ describe('EstacionComponent: sticker de la caja al escanear', () => {
     pistolazo(ctx, 'OF1-0002');
     ctx.http.expectNone(`${BASE}/par/OF1-0002`);
     expect(ctx.comp.resultado()?.sticker).toBe('OF1-0002');
+    ctx.fixture.detectChanges();
+    expect((ctx.fixture.nativeElement as HTMLElement).textContent).toContain('Imprimir sticker de la caja');
+    expect((ctx.fixture.nativeElement as HTMLElement).textContent).not.toContain('Volver a imprimir');
 
     void ctx.comp.imprimirSticker('OF1-0002');
     ctx.http.expectOne(`${BASE}/par/OF1-0002`).flush(par('OF1-0002'));
@@ -718,17 +725,60 @@ describe('EstacionComponent: sticker de la caja al escanear', () => {
     ctx.http.verify();
   }));
 
-  it('si la impresora falla, se bajó el PDF: lo dice y deja el botón en pendientes', fakeAsync(() => {
+  it('si la impresora falla baja el PDF (cuenta como impreso); a la tercera seguida ya no baja: va a pendientes', fakeAsync(() => {
     const ctx = enPT(true);
-    ctx.imprimir.and.resolveTo({ via: 'descarga', motivo: 'No se pudo mandar a la impresora (x).' });
-    pistolazo(ctx, 'OF1-0003');
-    ctx.http.expectOne(`${BASE}/par/OF1-0003`).flush(par('OF1-0003'));
+    ctx.imprimir.and.callFake((_d: unknown, o: { bajarSiFalla: boolean }) =>
+      Promise.resolve(o.bajarSiFalla ? { via: 'descarga', motivo: 'x' } : { via: 'ninguna', motivo: 'x' }));
+    for (const cod of ['OF1-0011', 'OF1-0012']) {
+      pistolazo(ctx, cod);
+      ctx.http.expectOne(`${BASE}/par/${cod}`).flush(par(cod));
+      flushMicrotasks();
+      expect(ctx.comp.resultado()?.errorImpresion).toContain('Se bajó el PDF');
+    }
+    expect(ctx.comp.stickersPendientes()).toEqual([]);
+    pistolazo(ctx, 'OF1-0013');
+    ctx.http.expectOne(`${BASE}/par/OF1-0013`).flush(par('OF1-0013'));
     flushMicrotasks();
-    ctx.fixture.detectChanges();
-    expect(ctx.comp.resultado()?.errorImpresion).toContain('Se bajó el PDF');
-    expect(ctx.comp.stickersPendientes()).toEqual(['OF1-0003']);
+    expect(ctx.imprimir.calls.mostRecent().args[1]).toEqual({ bajarSiFalla: false });
+    expect(ctx.comp.resultado()?.errorImpresion).toBe('La impresora no respondió: imprime desde la lista de pendientes.');
+    expect(ctx.comp.stickersPendientes()).toEqual(['OF1-0013']);
+    expect(JSON.parse(localStorage.getItem(CLAVE_STICKERS_PENDIENTES)!)).toEqual(['OF1-0013']);
+
+    // Vuelve a imprimir bien: el contador se reinicia y se puede bajar otra vez.
+    ctx.imprimir.and.resolveTo({ via: 'impresora' });
+    pistolazo(ctx, 'OF1-0014');
+    ctx.http.expectOne(`${BASE}/par/OF1-0014`).flush(par('OF1-0014'));
+    flushMicrotasks();
+    ctx.imprimir.and.callFake((_d: unknown, o: { bajarSiFalla: boolean }) =>
+      Promise.resolve(o.bajarSiFalla ? { via: 'descarga', motivo: 'x' } : { via: 'ninguna', motivo: 'x' }));
+    pistolazo(ctx, 'OF1-0015');
+    ctx.http.expectOne(`${BASE}/par/OF1-0015`).flush(par('OF1-0015'));
+    flushMicrotasks();
+    expect(ctx.imprimir.calls.mostRecent().args[1]).toEqual({ bajarSiFalla: true });
     tick(1000);
     ctx.http.verify();
+  }));
+
+  it('si cierran la pantalla a mitad de la consulta del par, al volver queda en pendientes', fakeAsync(() => {
+    const ctx = enPT(true);
+    pistolazo(ctx, 'OF1-0021');
+    ctx.http.expectOne(`${BASE}/par/OF1-0021`); // sin respuesta: se van de la pantalla
+    ctx.fixture.destroy();
+    TestBed.resetTestingModule();
+    const otra = enPT(true);
+    expect(otra.comp.stickersPendientes()).toEqual(['OF1-0021']);
+    expect(localStorage.getItem(CLAVE_STICKERS_EN_VUELO)).toBeNull();
+    tick(1000);
+  }));
+
+  it('sin señal y con la casilla apagada no se llena la lista de pendientes', fakeAsync(() => {
+    const ctx = enPT(false);
+    ctx.comp.codigo = 'OF1-0031';
+    ctx.comp.escanear();
+    sinRed(ctx.http.expectOne(`${BASE}/par/OF1-0031/avanzar`));
+    flushMicrotasks();
+    expect(ctx.comp.stickersPendientes()).toEqual([]);
+    tick(1000);
   }));
 
   it('sin señal no imprime: el par queda con su botón para después', fakeAsync(() => {

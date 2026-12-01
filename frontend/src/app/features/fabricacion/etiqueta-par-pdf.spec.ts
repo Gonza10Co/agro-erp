@@ -1,4 +1,4 @@
-import { fakeAsync, tick } from '@angular/core/testing';
+import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import {
   motivoFalloEtiqueta, nombrePdfLenguas, pdfEtiquetasLengua, ETIQUETA_LENGUA, toDataURLDe,
   printPdfBlob, printBoxLabel, iframesImpresionVivos, ESPERA_CARGA_IMPRESION_MS, RESPIRO_VISOR_MS,
@@ -92,8 +92,11 @@ describe('imprimir el sticker de la caja sin bajarlo', () => {
     const { doc, marcos } = docFalso();
     let listo = false;
     printPdfBlob(new Blob(['%PDF'], { type: 'application/pdf' }), doc as any).then(() => (listo = true));
+    flushMicrotasks();
     expect(marcos[0].src).toMatch(/^blob:/);
-    expect(marcos[0].style.cssText).toContain('width:0');
+    // Tamaño real fuera de pantalla: con 0x0 Chrome puede imprimir en blanco.
+    expect(marcos[0].style.cssText).toContain('left:-10000px');
+    expect(marcos[0].style.cssText).toContain('width:60mm');
     tick(0);
     tick(RESPIRO_VISOR_MS);
     expect(marcos[0].contentWindow.print).toHaveBeenCalledTimes(1);
@@ -105,15 +108,41 @@ describe('imprimir el sticker de la caja sin bajarlo', () => {
     expect(iframesImpresionVivos()).toBe(0);
   }));
 
-  it('una ráfaga de pistolazos no acumula iframes: el más viejo se va', fakeAsync(() => {
+  it('una ráfaga va en fila: cada iframe nace cuando el anterior ya imprimió, y no se acumulan', fakeAsync(() => {
     const { doc, marcos } = docFalso();
-    for (let i = 0; i < MAX_IFRAMES_IMPRESION + 2; i++) void printPdfBlob(new Blob(['%PDF']), doc as any);
-    tick(0);
-    tick(RESPIRO_VISOR_MS);
+    const n = MAX_IFRAMES_IMPRESION + 2;
+    let listos = 0;
+    for (let i = 0; i < n; i++) void printPdfBlob(new Blob(['%PDF']), doc as any).then(() => listos++);
+    flushMicrotasks();
+    expect(marcos.length).toBe(1); // el segundo espera a que el primero llame a print()
+    for (let i = 0; i < n; i++) {
+      tick(0);
+      tick(RESPIRO_VISOR_MS);
+    }
+    expect(listos).toBe(n);
+    expect(marcos.every((m) => m.contentWindow.print.calls.count() === 1)).toBeTrue();
     expect(iframesImpresionVivos()).toBe(MAX_IFRAMES_IMPRESION);
     expect(marcos[0].remove).toHaveBeenCalled();
     expect(marcos[1].remove).toHaveBeenCalled();
     expect(marcos[2].remove).not.toHaveBeenCalled();
+    tick(VIDA_IFRAME_MS);
+    expect(iframesImpresionVivos()).toBe(0);
+  }));
+
+  it('un iframe que no carga rechaza (no se queda colgado) y la fila sigue con el siguiente', fakeAsync(() => {
+    const colgado = docFalso({ nuncaCarga: true });
+    const bien = docFalso();
+    let error: unknown;
+    let listo = false;
+    printPdfBlob(new Blob(['%PDF']), colgado.doc as any).catch((e) => (error = e));
+    printPdfBlob(new Blob(['%PDF']), bien.doc as any).then(() => (listo = true));
+    flushMicrotasks();
+    expect(bien.marcos.length).toBe(0);
+    tick(ESPERA_CARGA_IMPRESION_MS);
+    expect((error as Error).message).toContain('no arrancó');
+    tick(0);
+    tick(RESPIRO_VISOR_MS);
+    expect(listo).toBeTrue();
     tick(VIDA_IFRAME_MS);
     expect(iframesImpresionVivos()).toBe(0);
   }));
@@ -145,6 +174,14 @@ describe('imprimir el sticker de la caja sin bajarlo', () => {
     const blob = imprimir.calls.mostRecent().args[0] as Blob;
     expect(blob.type).toBe('application/pdf');
     expect(blob.size).toBeGreaterThan(500);
+    expect(bajar).not.toHaveBeenCalled();
+  });
+
+  it('printBoxLabel con bajarSiFalla: false no baja nada (para no inundar de descargas)', async () => {
+    const imprimir = jasmine.createSpy('imprimir').and.rejectWith(new Error('sin impresora'));
+    const bajar = jasmine.createSpy('bajar');
+    const r = await printBoxLabel(caja, { imprimir, bajar, bajarSiFalla: false });
+    expect(r).toEqual({ via: 'ninguna', motivo: 'No se pudo mandar a la impresora (sin impresora).' });
     expect(bajar).not.toHaveBeenCalled();
   });
 
