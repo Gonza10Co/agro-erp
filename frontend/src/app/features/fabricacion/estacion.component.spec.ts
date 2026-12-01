@@ -1,7 +1,7 @@
 import { TestBed, fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { EstacionComponent, CLAVE_CONFIG, guardarConfig, leerConfig } from './estacion.component';
+import { EstacionComponent, CLAVE_CONFIG, CLAVE_STICKERS_EN_VUELO, CLAVE_STICKERS_PENDIENTES, guardarConfig, leerConfig } from './estacion.component';
 import { AuthService } from '../../core/auth/auth.service';
 import { environment } from '../../../environments/environment';
 import { CLAVE_PENDIENTES, CLAVE_RECHAZADOS, ESPERA_SERVIDOR_MS, OfflineScanQueueService } from '../../core/offline/offline-scan-queue.service';
@@ -595,4 +595,217 @@ describe('EstacionComponent: modo sin internet', () => {
     expect(comp.hoy()).toBe(5); // el contador de hoy no vuelve a 0
     http.verify();
   });
+});
+
+/** Sticker de la caja automático en PT (2026-12-01): sale solo con cada par que termina. */
+describe('EstacionComponent: sticker de la caja al escanear', () => {
+  const sinRed = (req: { error: (e: ProgressEvent, o: object) => void }) =>
+    req.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+  const terminado = (codigo: string, extra: object = {}) => ({
+    id: 1, codigo, celulaActual: 'PT', estado: 'TERMINADO',
+    avance: { estacion: 'PT', nombre: 'Producto terminado', terminado: true, hoy: 4, calidad: 'PRIMERA', incidencia: null, parReposicion: null, ...extra },
+  });
+  const par = (codigo: string) => ({
+    id: 1, codigo, calidad: 'PRIMERA', talla: { valor: '40' },
+    of: { consecutivo: 1, op: { oc: { cliente: { nombre: 'Cliente' } } } },
+    productoConfigurado: { id: 1, nombreComercial: 'Bota', referencia: { codigo: '101', nombreInterno: '' }, marca: { nombre: 'Agro' }, opciones: [] },
+    eventos: [], incidencias: [], reponeA: null, repuestoPor: null,
+  });
+
+  function limpiar() {
+    localStorage.removeItem(CLAVE_CONFIG);
+    localStorage.removeItem(CLAVE_PENDIENTES);
+    localStorage.removeItem(CLAVE_RECHAZADOS);
+    localStorage.removeItem(CLAVE_STICKERS_PENDIENTES);
+    localStorage.removeItem(CLAVE_STICKERS_EN_VUELO);
+    borrarRespaldos();
+  }
+  beforeEach(limpiar);
+  afterEach(limpiar);
+
+  function enPT(stickerAuto: boolean) {
+    guardarConfig({ estacion: 'PT', operarioId: 6, ...(stickerAuto ? { stickerAuto: true } : {}) });
+    const ctx = crear();
+    ctx.http.expectOne(`${BASE}/operarios?celula=PT`).flush([{ id: 6, nombre: 'Rosa', celula: 'PT' }]);
+    ctx.http.expectOne(`${BASE}/maquinas?celula=PT`).flush([]);
+    ctx.http.expectOne(`${BASE}/hoy`).flush({ fecha: '', actualizado: '', estaciones: [] });
+    ctx.fixture.detectChanges();
+    const imprimir = jasmine.createSpy('imprimir').and.resolveTo({ via: 'impresora' });
+    const bajar = jasmine.createSpy('bajar').and.resolveTo();
+    ctx.comp.stickers = { imprimir, bajar };
+    const cola = TestBed.inject(OfflineScanQueueService);
+    cola.candado = (fn) => fn();
+    return { ...ctx, imprimir, bajar, cola };
+  }
+
+  function pistolazo(ctx: ReturnType<typeof enPT>, codigo: string, respuesta: object = terminado(codigo)) {
+    ctx.comp.codigo = codigo;
+    ctx.comp.escanear();
+    ctx.http.expectOne(`${BASE}/par/${codigo}/avanzar`).flush(respuesta);
+  }
+
+  it('la casilla aparece solo para PT y se guarda con la config del equipo', () => {
+    guardarConfig({ estacion: 'BODEGA_CORTE', operarioId: 4 });
+    const { fixture, http, comp } = crear();
+    http.expectOne(`${BASE}/operarios?celula=ALMACEN`).flush([]);
+    http.expectOne(`${BASE}/maquinas?celula=ALMACEN`).flush([]);
+    http.expectOne(`${BASE}/hoy`).flush({ fecha: '', actualizado: '', estaciones: [] });
+    comp.abrirConfig();
+    http.expectOne(`${BASE}/operarios?celula=ALMACEN`).flush([]);
+    http.expectOne(`${BASE}/maquinas?celula=ALMACEN`).flush([]);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).not.toContain('Imprimir el sticker de la caja al escanear');
+
+    comp.selEstacion = 'PT';
+    comp.onEstacion();
+    http.expectOne(`${BASE}/operarios?celula=PT`).flush([{ id: 6, nombre: 'Rosa', celula: 'PT' }]);
+    http.expectOne(`${BASE}/maquinas?celula=PT`).flush([]);
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Imprimir el sticker de la caja al escanear');
+    comp.selStickerAuto = true;
+    comp.guardar();
+    http.expectOne(`${BASE}/hoy`).flush({ fecha: '', actualizado: '', estaciones: [] });
+    expect(leerConfig()).toEqual({ estacion: 'PT', operarioId: 6, stickerAuto: true });
+    expect(comp.stickerAuto()).toBeTrue();
+    http.verify();
+  });
+
+  it('prendida: el par que termina imprime solo, una sola vez aunque se vuelva a escanear o se repinte', fakeAsync(() => {
+    const ctx = enPT(true);
+    pistolazo(ctx, 'OF1-0001');
+    ctx.http.expectOne(`${BASE}/par/OF1-0001`).flush(par('OF1-0001'));
+    flushMicrotasks();
+    ctx.fixture.detectChanges();
+    expect(ctx.imprimir).toHaveBeenCalledTimes(1);
+    expect(ctx.imprimir.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({ codigo: 'OF1-0001', talla: '40', cliente: 'Cliente' }));
+    // El botón manual se queda, con el respaldo de bajar el PDF.
+    const el = ctx.fixture.nativeElement as HTMLElement;
+    // Con el automático prendido el botón es para REimprimir: no sale doble por costumbre.
+    expect(el.textContent).toContain('Volver a imprimir el sticker de la caja');
+    expect(el.querySelector('.bajar-pdf')).toBeTruthy();
+    expect(localStorage.getItem(CLAVE_STICKERS_EN_VUELO)).toBeNull();
+
+    // Reintento idempotente que el servidor marca repetido: no imprime.
+    pistolazo(ctx, 'OF1-0001', terminado('OF1-0001', { repetido: true }));
+    // Doble pistolazo de verdad (409 REPETIDO): tampoco.
+    ctx.comp.codigo = 'OF1-0001';
+    ctx.comp.escanear();
+    ctx.http.expectOne(`${BASE}/par/OF1-0001/avanzar`).flush({ motivo: 'REPETIDO', message: 'ya' }, { status: 409, statusText: 'Conflict' });
+    // Aunque el servidor lo devolviera terminado otra vez, el mismo par no sale dos veces.
+    pistolazo(ctx, 'OF1-0001');
+    ctx.fixture.detectChanges();
+    ctx.fixture.detectChanges();
+    flushMicrotasks();
+    ctx.http.expectNone(`${BASE}/par/OF1-0001`);
+    expect(ctx.imprimir).toHaveBeenCalledTimes(1);
+    tick(1000);
+    ctx.http.verify();
+  }));
+
+  it('apagada: no imprime sola; el botón usa la impresora y "bajar PDF" baja', fakeAsync(() => {
+    const ctx = enPT(false);
+    pistolazo(ctx, 'OF1-0002');
+    ctx.http.expectNone(`${BASE}/par/OF1-0002`);
+    expect(ctx.comp.resultado()?.sticker).toBe('OF1-0002');
+    ctx.fixture.detectChanges();
+    expect((ctx.fixture.nativeElement as HTMLElement).textContent).toContain('Imprimir sticker de la caja');
+    expect((ctx.fixture.nativeElement as HTMLElement).textContent).not.toContain('Volver a imprimir');
+
+    void ctx.comp.imprimirSticker('OF1-0002');
+    ctx.http.expectOne(`${BASE}/par/OF1-0002`).flush(par('OF1-0002'));
+    flushMicrotasks();
+    expect(ctx.imprimir).toHaveBeenCalledTimes(1);
+
+    ctx.comp.bajarSticker('OF1-0002');
+    ctx.http.expectOne(`${BASE}/par/OF1-0002`).flush(par('OF1-0002'));
+    flushMicrotasks();
+    expect(ctx.bajar).toHaveBeenCalledTimes(1);
+    tick(1000);
+    ctx.http.verify();
+  }));
+
+  it('si la impresora falla baja el PDF (cuenta como impreso); a la tercera seguida ya no baja: va a pendientes', fakeAsync(() => {
+    const ctx = enPT(true);
+    ctx.imprimir.and.callFake((_d: unknown, o: { bajarSiFalla: boolean }) =>
+      Promise.resolve(o.bajarSiFalla ? { via: 'descarga', motivo: 'x' } : { via: 'ninguna', motivo: 'x' }));
+    for (const cod of ['OF1-0011', 'OF1-0012']) {
+      pistolazo(ctx, cod);
+      ctx.http.expectOne(`${BASE}/par/${cod}`).flush(par(cod));
+      flushMicrotasks();
+      expect(ctx.comp.resultado()?.errorImpresion).toContain('Se bajó el PDF');
+    }
+    expect(ctx.comp.stickersPendientes()).toEqual([]);
+    pistolazo(ctx, 'OF1-0013');
+    ctx.http.expectOne(`${BASE}/par/OF1-0013`).flush(par('OF1-0013'));
+    flushMicrotasks();
+    expect(ctx.imprimir.calls.mostRecent().args[1]).toEqual({ bajarSiFalla: false });
+    expect(ctx.comp.resultado()?.errorImpresion).toBe('La impresora no respondió: imprime desde la lista de pendientes.');
+    expect(ctx.comp.stickersPendientes()).toEqual(['OF1-0013']);
+    expect(JSON.parse(localStorage.getItem(CLAVE_STICKERS_PENDIENTES)!)).toEqual(['OF1-0013']);
+
+    // Vuelve a imprimir bien: el contador se reinicia y se puede bajar otra vez.
+    ctx.imprimir.and.resolveTo({ via: 'impresora' });
+    pistolazo(ctx, 'OF1-0014');
+    ctx.http.expectOne(`${BASE}/par/OF1-0014`).flush(par('OF1-0014'));
+    flushMicrotasks();
+    ctx.imprimir.and.callFake((_d: unknown, o: { bajarSiFalla: boolean }) =>
+      Promise.resolve(o.bajarSiFalla ? { via: 'descarga', motivo: 'x' } : { via: 'ninguna', motivo: 'x' }));
+    pistolazo(ctx, 'OF1-0015');
+    ctx.http.expectOne(`${BASE}/par/OF1-0015`).flush(par('OF1-0015'));
+    flushMicrotasks();
+    expect(ctx.imprimir.calls.mostRecent().args[1]).toEqual({ bajarSiFalla: true });
+    tick(1000);
+    ctx.http.verify();
+  }));
+
+  it('si cierran la pantalla a mitad de la consulta del par, al volver queda en pendientes', fakeAsync(() => {
+    const ctx = enPT(true);
+    pistolazo(ctx, 'OF1-0021');
+    ctx.http.expectOne(`${BASE}/par/OF1-0021`); // sin respuesta: se van de la pantalla
+    ctx.fixture.destroy();
+    TestBed.resetTestingModule();
+    const otra = enPT(true);
+    expect(otra.comp.stickersPendientes()).toEqual(['OF1-0021']);
+    expect(localStorage.getItem(CLAVE_STICKERS_EN_VUELO)).toBeNull();
+    tick(1000);
+  }));
+
+  it('sin señal y con la casilla apagada no se llena la lista de pendientes', fakeAsync(() => {
+    const ctx = enPT(false);
+    ctx.comp.codigo = 'OF1-0031';
+    ctx.comp.escanear();
+    sinRed(ctx.http.expectOne(`${BASE}/par/OF1-0031/avanzar`));
+    flushMicrotasks();
+    expect(ctx.comp.stickersPendientes()).toEqual([]);
+    tick(1000);
+  }));
+
+  it('sin señal no imprime: el par queda con su botón para después', fakeAsync(() => {
+    const ctx = enPT(true);
+    ctx.comp.codigo = 'OF1-0004';
+    ctx.comp.escanear();
+    sinRed(ctx.http.expectOne(`${BASE}/par/OF1-0004/avanzar`));
+    flushMicrotasks();
+    ctx.fixture.detectChanges();
+    expect(ctx.imprimir).not.toHaveBeenCalled();
+    expect(ctx.comp.stickersPendientes()).toEqual(['OF1-0004']);
+    expect((ctx.fixture.nativeElement as HTMLElement).querySelector('.stickers-pend')?.textContent).toContain('OF1-0004');
+
+    // Al sincronizar tampoco sale sola (el operario ya está en otro par).
+    void ctx.cola.sincronizar();
+    flushMicrotasks();
+    ctx.http.expectOne(`${BASE}/par/OF1-0004/avanzar`).flush(terminado('OF1-0004'));
+    flushMicrotasks();
+    expect(ctx.imprimir).not.toHaveBeenCalled();
+
+    // El botón la imprime y la saca de la lista.
+    void ctx.comp.imprimirSticker('OF1-0004');
+    ctx.http.expectOne(`${BASE}/par/OF1-0004`).flush(par('OF1-0004'));
+    flushMicrotasks();
+    expect(ctx.imprimir).toHaveBeenCalledTimes(1);
+    expect(ctx.comp.stickersPendientes()).toEqual([]);
+    tick(1000);
+    ctx.http.verify();
+  }));
 });

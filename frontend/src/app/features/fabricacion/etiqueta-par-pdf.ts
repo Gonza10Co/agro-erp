@@ -51,11 +51,11 @@ export function precargarGeneradorEtiquetas(): void {
 }
 
 /** Mensaje para la persona cuando una etiqueta no se pudo generar. */
-export function motivoFalloEtiqueta(e: unknown): string {
+export function motivoFalloEtiqueta(e: unknown, que = 'generar el PDF'): string {
   const msg = e instanceof Error ? e.message : String(e ?? '');
   return /dynamically imported module|Loading chunk|Failed to fetch|import/i.test(msg)
     ? 'El sistema se actualizó mientras la pantalla estaba abierta: recarga la página (F5) y vuelve a imprimir.'
-    : `No se pudo generar el PDF (${msg || 'error desconocido'}).`;
+    : `No se pudo ${que} (${msg || 'error desconocido'}).`;
 }
 
 /** Una etiqueta de lengua por par, en un solo PDF (una página por etiqueta). */
@@ -186,7 +186,144 @@ export function datosCajaDePar(p: ParDetalle, fecha = new Date()): DatosCaja {
  * la TALLA y el COLOR, y el nombre del cliente es lo que le dice a quién despachar.
  */
 export async function descargarStickerCaja(d: DatosCaja): Promise<void> {
-  (await boxLabelPdf(d)).save(`caja-${d.codigo}.pdf`);
+  (await boxLabelPdf(d)).save(nombreStickerCaja(d));
+}
+
+const nombreStickerCaja = (d: DatosCaja) => `caja-${d.codigo}.pdf`;
+
+/**
+ * Cómo salió el sticker: a la impresora; bajado en PDF porque la impresión falló;
+ * o ninguna de las dos (falló y se pidió no bajar, para no inundar de descargas).
+ */
+export type ResultadoImpresion =
+  | { via: 'impresora' }
+  | { via: 'descarga'; motivo: string }
+  | { via: 'ninguna'; motivo: string };
+
+/**
+ * Sticker de la caja directo a la impresora, sin bajar el PDF (Valen, 2026-12-01:
+ * bajarlo, abrirlo e imprimirlo les quitaba tiempo en PT). Con Chrome abierto con
+ * `--kiosk-printing` sale sin diálogo en la impresora predeterminada; sin el flag
+ * abre el diálogo de impresión. Si la impresión falla, baja el PDF como antes
+ * (salvo `bajarSiFalla: false`) y devuelve el motivo; solo lanza si ni el PDF se
+ * pudo armar.
+ */
+export async function printBoxLabel(
+  d: DatosCaja,
+  deps: {
+    imprimir?: (pdf: Blob) => Promise<void>;
+    bajar?: (doc: { save(n: string): unknown }, nombre: string) => void;
+    bajarSiFalla?: boolean;
+  } = {},
+): Promise<ResultadoImpresion> {
+  const { imprimir = printPdfBlob, bajar = (doc, nombre) => doc.save(nombre), bajarSiFalla = true } = deps;
+  const doc = await boxLabelPdf(d);
+  try {
+    await imprimir(doc.output('blob'));
+    return { via: 'impresora' };
+  } catch (e) {
+    const motivo = motivoFalloEtiqueta(e, 'mandar a la impresora');
+    if (!bajarSiFalla) return { via: 'ninguna', motivo };
+    bajar(doc, nombreStickerCaja(d));
+    return { via: 'descarga', motivo };
+  }
+}
+
+/** Si el PDF no llega a print() en este tiempo, se da por fallida la impresión. */
+export const ESPERA_CARGA_IMPRESION_MS = 10_000;
+/** Respiro tras el load: el visor de PDF de Chrome termina de montarse después del evento. */
+export const RESPIRO_VISOR_MS = 250;
+/** Tiempo que el iframe sigue vivo tras mandar a imprimir: el trabajo ya está en la cola de Windows. */
+export const VIDA_IFRAME_MS = 60_000;
+/** Tope de iframes YA IMPRESOS vivos a la vez: en una jornada de 1.200 pares no se acumulan. */
+export const MAX_IFRAMES_IMPRESION = 3;
+
+/** Limpieza de cada iframe que ya llamó a print(), del más viejo al más nuevo. */
+const impresos: Array<() => void> = [];
+/** Iframes vivos (impresos + el que está cargando), para los tests y la consola. */
+let vivos = 0;
+export const iframesImpresionVivos = () => vivos;
+
+/**
+ * Las impresiones van en fila: el siguiente iframe se crea cuando el anterior ya
+ * llamó a print() (o falló). Así el tope nunca desaloja uno que no ha impreso.
+ */
+let turno: Promise<unknown> = Promise.resolve();
+
+type MarcoImpresion = Pick<HTMLIFrameElement, 'setAttribute' | 'remove'> & {
+  style: { cssText: string };
+  src: string;
+  tabIndex: number;
+  onload: ((ev?: unknown) => unknown) | null;
+  onerror: ((ev?: unknown) => unknown) | null;
+  readonly contentWindow: { print(): void } | null;
+};
+type DocImpresion = { createElement(tag: 'iframe'): MarcoImpresion; body: { appendChild(n: MarcoImpresion): unknown } };
+
+/**
+ * Manda un PDF a imprimir desde un iframe fuera de pantalla con su blob URL. El
+ * iframe se quita y la URL se revoca al minuto (o antes, si hay más de
+ * MAX_IFRAMES_IMPRESION impresos vivos: se va el más viejo). La promesa siempre
+ * termina: resuelve al llamar a print() y rechaza si no se llegó a llamar.
+ */
+export function printPdfBlob(pdf: Blob, doc: DocImpresion = document as unknown as DocImpresion): Promise<void> {
+  const mio = turno.then(() => imprimirUno(pdf, doc));
+  turno = mio.catch(() => undefined);
+  return mio;
+}
+
+function imprimirUno(pdf: Blob, doc: DocImpresion): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const url = URL.createObjectURL(pdf);
+    const marco = doc.createElement('iframe');
+    marco.setAttribute('aria-hidden', 'true');
+    marco.tabIndex = -1;
+    // Tamaño real del sticker, fuera de pantalla: con 0x0 u opacity 0 Chrome puede imprimir en blanco.
+    marco.style.cssText = 'position:fixed;left:-10000px;top:0;width:60mm;height:30mm;border:0;pointer-events:none';
+    vivos++;
+
+    let reloj: ReturnType<typeof setTimeout> | undefined;
+    let impreso = false;
+    let limpio = false;
+    const limpiar = (motivo?: Error) => {
+      if (limpio) return;
+      limpio = true;
+      vivos--;
+      clearTimeout(reloj);
+      marco.onload = marco.onerror = null;
+      marco.remove();
+      URL.revokeObjectURL(url);
+      const i = impresos.indexOf(limpiarImpreso);
+      if (i >= 0) impresos.splice(i, 1);
+      // Nunca se queda colgada: si no alcanzó a imprimir, la promesa falla con su motivo.
+      if (!impreso) reject(motivo ?? new Error('la impresión se canceló'));
+    };
+    const limpiarImpreso = () => limpiar();
+
+    reloj = setTimeout(() => limpiar(new Error('la impresión no arrancó')), ESPERA_CARGA_IMPRESION_MS);
+    marco.onerror = () => limpiar(new Error('no se pudo cargar el PDF para imprimir'));
+    marco.onload = () => {
+      clearTimeout(reloj);
+      reloj = setTimeout(() => {
+        try {
+          const w = marco.contentWindow;
+          if (!w) throw new Error('el navegador no dejó imprimir');
+          // Sin focus(): el foco tiene que quedarse en el campo de la pistola.
+          w.print();
+        } catch (e) {
+          limpiar(e instanceof Error ? e : new Error(String(e)));
+          return;
+        }
+        impreso = true;
+        reloj = setTimeout(limpiarImpreso, VIDA_IFRAME_MS);
+        impresos.push(limpiarImpreso);
+        while (impresos.length > MAX_IFRAMES_IMPRESION) impresos[0]();
+        resolve();
+      }, RESPIRO_VISOR_MS);
+    };
+    marco.src = url;
+    doc.body.appendChild(marco);
+  });
 }
 
 /** El PDF del sticker de la caja, sin bajarlo. */
