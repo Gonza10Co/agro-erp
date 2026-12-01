@@ -130,6 +130,35 @@ describe('OcListComponent', () => {
     });
   });
 
+  describe('novedad del pedido', () => {
+    const CON = { ...OC_FILA, id: 8, consecutivo: 13, followUpNote: 'Esperando suela de Bogotá, llega el viernes',
+      followUpNoteAt: '2026-12-01T15:30:00.000Z', followUpNoteBy: { id: 2, username: 'david' } };
+
+    it('sale bajo el cliente (con title completo) y con marca en la fila', () => {
+      const fixture = setup([CON, OC_FILA]);
+      fixture.detectChanges();
+      const filas = (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr');
+      const nota = filas[0].querySelector('.nota-linea') as HTMLElement;
+      expect(nota.textContent).toContain('Esperando suela de Bogotá');
+      expect(nota.title).toContain('Esperando suela de Bogotá, llega el viernes');
+      expect(nota.title).toContain('david');
+      expect(filas[0].querySelector('.nota-ic')).not.toBeNull();
+      expect(filas[1].querySelector('.nota-linea')).toBeNull();
+      expect(filas[1].querySelector('.nota-ic')).toBeNull();
+    });
+
+    it('el filtro "Con novedad" deja solo esos pedidos', () => {
+      const fixture = setup([CON, OC_FILA]);
+      fixture.detectChanges();
+      const cmp = fixture.componentInstance;
+      expect(cmp.conNovedad()).toBe(1);
+      cmp.setFilters({ withNote: true });
+      fixture.detectChanges();
+      expect(cmp.ocsVista().map((o) => o.id)).toEqual([8]);
+      expect((fixture.nativeElement as HTMLElement).textContent).toContain('Con novedad (1)');
+    });
+  });
+
   describe('filtros, totales y exportes', () => {
     const A = { ...OC_FILA, id: 1, consecutivo: 1, estado: 'CONFIRMADA', fechaEntrega: '2026-12-01T00:00:00.000Z',
       cliente: { id: 1, nit: '900', nombre: 'ACME' }, linea: { id: 4, codigo: 'FEROZ', nombre: 'Feroz' },

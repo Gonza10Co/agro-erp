@@ -65,6 +65,11 @@ export interface OrdenCompra {
   /** Último "Devolver a borrador": cuándo y qué OP se borró al deshacer la confirmación. */
   unconfirmedAt?: string | null;
   unconfirmedOpNumber?: number | null;
+  /** Novedad del pedido (seguimiento de gerencia): por qué va demorado o qué pasa. */
+  followUpNote?: string | null;
+  /** Cuándo y quién escribió la novedad. */
+  followUpNoteAt?: string | null;
+  followUpNoteBy?: { id: number; username: string } | null;
   estado: EstadoOC;
   observaciones?: string | null;
   sedeEntregaId?: number | null;
@@ -329,6 +334,8 @@ export interface FilaPedidoExport {
   pendientes: number;
   valor: number | null;
   observaciones: string | null;
+  /** Novedad del pedido (seguimiento de gerencia). */
+  novedad?: string | null;
 }
 
 /** GET /pedidos/oc/export: una fila por pedido × producto × talla. */
@@ -360,6 +367,8 @@ export interface FilaPedidoTallaExport {
   precioUnitario: number | null;
   valor: number | null;
   observaciones: string | null;
+  /** Novedad del pedido (seguimiento de gerencia). */
+  novedad?: string | null;
 }
 
 export interface PedidosExport { pedidos: FilaPedidoExport[]; tallas: FilaPedidoTallaExport[]; }

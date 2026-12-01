@@ -19,6 +19,10 @@ import { ORDER_LIST_SUMMARY_SELECT, orderListSummary } from './oc-list-summary';
 import { OC_UNCONFIRMABLE_STATES, unconfirmBlockers } from './oc-unconfirm';
 import { liberarReservasDeOp } from '../../compras/reserva-insumos';
 import { PtHold, releasePtHolds } from '../op/release-pt-holds';
+import { FOLLOW_UP_NOTE_MAX } from './dto/follow-up-note.dto';
+
+/** Quién escribió la novedad: solo el usuario, nada de su clave ni su rol. */
+const FOLLOW_UP_NOTE_BY_SELECT = { select: { id: true, username: true } } as const;
 
 /** 'YYYY-MM-DD' → día calendario (medianoche UTC, como guarda @db.Date). undefined no toca. */
 function aFecha(s: string | null | undefined): Date | null | undefined {
@@ -224,6 +228,27 @@ export class OcService {
     });
   }
 
+  /**
+   * Novedad del pedido (por qué va demorado, qué pasa). Se cambia en CUALQUIER estado,
+   * también confirmado, en producción, cerrado o anulado: no toca nada del pedido, solo
+   * deja el comentario con quién y cuándo. Vacía (o solo espacios) la borra.
+   */
+  async setFollowUpNote(id: number, note: string | null, userId: number | null) {
+    const oc = await this.prisma.ordenCompra.findUnique({ where: { id }, select: { id: true } });
+    if (!oc) throw new NotFoundException(`OC ${id} no existe`);
+    const texto = (note ?? '').trim();
+    if (texto.length > FOLLOW_UP_NOTE_MAX) {
+      throw new BadRequestException(`La novedad no puede pasar de ${FOLLOW_UP_NOTE_MAX} caracteres`);
+    }
+    return this.prisma.ordenCompra.update({
+      where: { id },
+      data: texto
+        ? { followUpNote: texto, followUpNoteAt: new Date(), followUpNoteById: userId }
+        : { followUpNote: null, followUpNoteAt: null, followUpNoteById: null },
+      select: { id: true, followUpNote: true, followUpNoteAt: true, followUpNoteBy: FOLLOW_UP_NOTE_BY_SELECT },
+    });
+  }
+
   async confirmar(id: number) {
     const oc = await this.prisma.ordenCompra.findUnique({
       where: { id },
@@ -381,6 +406,7 @@ export class OcService {
       include: {
         cliente: { select: { id: true, nit: true, nombre: true, estadoCartera: true } },
         linea: { select: { id: true, codigo: true, nombre: true } },
+        followUpNoteBy: FOLLOW_UP_NOTE_BY_SELECT,
         // Solo marca, referencia y cantidades: alimentan los filtros y totales de la lista.
         lineas: ORDER_LIST_SUMMARY_SELECT,
         ordenProduccion: {
@@ -466,6 +492,7 @@ export class OcService {
       include: {
         cliente: true,
         linea: { select: { id: true, codigo: true, nombre: true } },
+        followUpNoteBy: FOLLOW_UP_NOTE_BY_SELECT,
         ordenProduccion: {
           select: { id: true, consecutivo: true, estado: true },
         },

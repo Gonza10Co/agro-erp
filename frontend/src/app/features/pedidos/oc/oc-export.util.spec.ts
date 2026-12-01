@@ -64,6 +64,22 @@ describe('oc-export.util', () => {
     expect(ft['Precio unitario']).toBe(43000);
   });
 
+  it('la novedad del pedido va en la columna "Novedad" de las dos hojas (vacía si no hay)', () => {
+    const conNota = {
+      pedidos: [{ ...pedido, novedad: 'Esperando suela' }],
+      tallas: [{ ...talla, novedad: 'Esperando suela' }],
+    };
+    const [p, t] = hojasPedidos(conNota);
+    expect(COLUMNAS_PEDIDOS.at(-1)).toBe('Novedad');
+    expect(COLUMNAS_TALLAS.at(-1)).toBe('Novedad');
+    expect(p.filas[1].at(-1)).toBe('Esperando suela');
+    expect(t.filas[1].at(-1)).toBe('Esperando suela');
+    expect(p.anchos!.length).toBe(COLUMNAS_PEDIDOS.length);
+    expect(t.anchos!.length).toBe(COLUMNAS_TALLAS.length);
+    const [sin] = hojasPedidos(datos);
+    expect(sin.filas[1].at(-1)).toBeNull();
+  });
+
   it('nombra el archivo con el día de Colombia', () => {
     expect(nombreArchivoPedidos(new Date('2026-11-20T03:00:00Z'))).toBe('pedidos 2026-11-19.xlsx');
   });

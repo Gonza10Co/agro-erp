@@ -67,6 +67,31 @@ interface LineaEdit {
         }
       </div>
 
+      <!-- Novedad del pedido (David, gerente, 01-dic): por qué va demorado o qué pasa.
+           Se escribe en CUALQUIER estado, aunque el pedido confirmado ya no se edite. -->
+      <section class="novedad" [class.novedad-vacia]="!o.followUpNote" aria-labelledby="novedad-h">
+        <div class="novedad-head">
+          <span id="novedad-h" class="novedad-t">Novedad del pedido</span>
+          @if (puedeEditar && !editandoNota()) {
+            <button class="btn btn-ghost btn-sm btn-editar-nota" type="button" (click)="editarNota()">{{ o.followUpNote ? 'Editar' : 'Agregar' }}</button>
+          }
+        </div>
+        @if (editandoNota()) {
+          <textarea class="input nota-input" rows="3" [maxlength]="notaMax" aria-label="Novedad del pedido"
+                    placeholder="Ej.: falta material, esperando suela…" [(ngModel)]="notaTexto" name="notaTexto"></textarea>
+          <div class="novedad-acc">
+            <span class="cell-sub">{{ notaTexto.length }}/{{ notaMax }} · vacía la borra</span>
+            <button class="btn btn-ghost btn-sm" type="button" [disabled]="guardandoNota()" (click)="editandoNota.set(false)">Cancelar</button>
+            <button class="btn btn-primary btn-sm btn-guardar-nota" type="button" [class.is-loading]="guardandoNota()" [disabled]="guardandoNota()" (click)="guardarNota()">Guardar</button>
+          </div>
+        } @else if (o.followUpNote) {
+          <p class="novedad-txt">{{ o.followUpNote }}</p>
+          <span class="cell-sub novedad-meta">{{ o.followUpNoteBy?.username || 'Alguien' }} · {{ o.followUpNoteAt | date:'dd/MM/yyyy HH:mm' }}</span>
+        } @else {
+          <span class="cell-sub">Sin novedad.</span>
+        }
+      </section>
+
       <div class="drawer-section-h">Líneas</div>
 
       @if (!editando()) {
@@ -208,6 +233,14 @@ interface LineaEdit {
   `,
   styles: [`
     .obs-oc{white-space:pre-wrap}
+    .novedad{margin-top:var(--sp-4);padding:var(--sp-3);border:var(--bw) solid var(--warning);border-radius:var(--r-sm);background:var(--warning-subtle)}
+    .novedad.novedad-vacia{border-color:var(--border);background:transparent}
+    .novedad-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);margin-bottom:var(--sp-2)}
+    .novedad-t{font-weight:var(--fw-semibold)}
+    .novedad-txt{margin:0 0 var(--sp-1);white-space:pre-wrap;overflow-wrap:anywhere}
+    .nota-input{width:100%;resize:vertical}
+    .novedad-acc{display:flex;align-items:center;gap:var(--sp-2);justify-content:flex-end;margin-top:var(--sp-2);flex-wrap:wrap}
+    .novedad-acc .cell-sub{margin-right:auto}
     .confirm-devolver{margin-top:var(--sp-4);padding:var(--sp-3);border:var(--bw) solid var(--border);border-radius:var(--r-sm);background:var(--surface)}
     .confirm-acc{display:flex;gap:var(--sp-2);justify-content:flex-end;margin-top:var(--sp-3)}
     /* El grado tiene que verse en el pedido: una segunda va a otro precio. */
@@ -364,6 +397,44 @@ export class OcDetalleComponent implements OnInit {
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({ next: (c) => this.costeo.set(c), error: () => this.costeo.set(null) });
     }
+  }
+
+  /** Novedad del pedido: edición en el recuadro, en cualquier estado. */
+  readonly notaMax = 500;
+  editandoNota = signal(false);
+  guardandoNota = signal(false);
+  notaTexto = '';
+
+  editarNota(): void {
+    this.notaTexto = this.oc()?.followUpNote ?? '';
+    this.error.set('');
+    this.editandoNota.set(true);
+  }
+
+  guardarNota(): void {
+    if (this.guardandoNota()) return;
+    const texto = this.notaTexto.trim();
+    this.guardandoNota.set(true);
+    this.api.setFollowUpNoteOC(this.ocId(), texto || null)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.guardandoNota.set(false);
+          this.editandoNota.set(false);
+          const o = this.oc();
+          if (o) {
+            this.oc.set({
+              ...o,
+              followUpNote: r?.followUpNote ?? (texto || null),
+              followUpNoteAt: r?.followUpNoteAt ?? null,
+              followUpNoteBy: r?.followUpNoteBy ?? null,
+            });
+          }
+          this.toast.exito(texto ? 'Novedad guardada' : 'Novedad borrada');
+          this.changed.emit();
+        },
+        error: (e) => { this.guardandoNota.set(false); this.error.set(this.msg(e)); },
+      });
   }
 
   guardandoFecha = signal(false);
