@@ -3,6 +3,8 @@ export interface ConfigEstacion {
   estacion: string;
   operarioId: number;
   maquinaId?: number;
+  /** Solo PT: el sticker de la caja sale solo con cada par que termina (por equipo). */
+  stickerAuto?: boolean;
 }
 export const CLAVE_CONFIG = 'agro.estacion';
 

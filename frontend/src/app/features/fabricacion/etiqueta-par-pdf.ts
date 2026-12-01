@@ -51,11 +51,11 @@ export function precargarGeneradorEtiquetas(): void {
 }
 
 /** Mensaje para la persona cuando una etiqueta no se pudo generar. */
-export function motivoFalloEtiqueta(e: unknown): string {
+export function motivoFalloEtiqueta(e: unknown, que = 'generar el PDF'): string {
   const msg = e instanceof Error ? e.message : String(e ?? '');
   return /dynamically imported module|Loading chunk|Failed to fetch|import/i.test(msg)
     ? 'El sistema se actualizó mientras la pantalla estaba abierta: recarga la página (F5) y vuelve a imprimir.'
-    : `No se pudo generar el PDF (${msg || 'error desconocido'}).`;
+    : `No se pudo ${que} (${msg || 'error desconocido'}).`;
 }
 
 /** Una etiqueta de lengua por par, en un solo PDF (una página por etiqueta). */
@@ -186,7 +186,114 @@ export function datosCajaDePar(p: ParDetalle, fecha = new Date()): DatosCaja {
  * la TALLA y el COLOR, y el nombre del cliente es lo que le dice a quién despachar.
  */
 export async function descargarStickerCaja(d: DatosCaja): Promise<void> {
-  (await boxLabelPdf(d)).save(`caja-${d.codigo}.pdf`);
+  (await boxLabelPdf(d)).save(nombreStickerCaja(d));
+}
+
+const nombreStickerCaja = (d: DatosCaja) => `caja-${d.codigo}.pdf`;
+
+/** Cómo salió el sticker: a la impresora, o bajado en PDF porque la impresión falló. */
+export type ResultadoImpresion = { via: 'impresora' } | { via: 'descarga'; motivo: string };
+
+/**
+ * Sticker de la caja directo a la impresora, sin bajar el PDF (Valen, 2026-12-01:
+ * bajarlo, abrirlo e imprimirlo les quitaba tiempo en PT). Con Chrome abierto con
+ * `--kiosk-printing` sale sin diálogo en la impresora predeterminada; sin el flag
+ * abre el diálogo de impresión. Si la impresión falla, baja el PDF como antes y
+ * devuelve el motivo; solo lanza si ni el PDF se pudo armar.
+ */
+export async function printBoxLabel(
+  d: DatosCaja,
+  deps: { imprimir?: (pdf: Blob) => Promise<void>; bajar?: (doc: { save(n: string): unknown }, nombre: string) => void } = {},
+): Promise<ResultadoImpresion> {
+  const { imprimir = printPdfBlob, bajar = (doc, nombre) => doc.save(nombre) } = deps;
+  const doc = await boxLabelPdf(d);
+  try {
+    await imprimir(doc.output('blob'));
+    return { via: 'impresora' };
+  } catch (e) {
+    bajar(doc, nombreStickerCaja(d));
+    return { via: 'descarga', motivo: motivoFalloEtiqueta(e, 'mandar a la impresora') };
+  }
+}
+
+/** Si el iframe no carga en este tiempo, se da por fallida la impresión (y se baja el PDF). */
+export const ESPERA_CARGA_IMPRESION_MS = 10_000;
+/** Respiro tras el load: el visor de PDF de Chrome termina de montarse después del evento. */
+export const RESPIRO_VISOR_MS = 250;
+/** Tiempo que el iframe sigue vivo tras mandar a imprimir: el trabajo ya está en la cola de Windows. */
+export const VIDA_IFRAME_MS = 60_000;
+/** Tope de iframes vivos a la vez: en una jornada de 1.200 pares no se acumulan. */
+export const MAX_IFRAMES_IMPRESION = 3;
+
+const limpiezas: Array<() => void> = [];
+
+/** Iframes de impresión vivos (para los tests y para revisar en consola). */
+export const iframesImpresionVivos = () => limpiezas.length;
+
+type MarcoImpresion = Pick<HTMLIFrameElement, 'setAttribute' | 'remove'> & {
+  style: { cssText: string };
+  src: string;
+  tabIndex: number;
+  onload: ((ev?: unknown) => unknown) | null;
+  onerror: ((ev?: unknown) => unknown) | null;
+  readonly contentWindow: { print(): void } | null;
+};
+type DocImpresion = { createElement(tag: 'iframe'): MarcoImpresion; body: { appendChild(n: MarcoImpresion): unknown } };
+
+/**
+ * Manda un PDF a imprimir desde un iframe oculto con su blob URL. El iframe se
+ * quita y la URL se revoca al minuto (o antes, si llegan más de
+ * MAX_IFRAMES_IMPRESION seguidos: se va el más viejo).
+ */
+export function printPdfBlob(pdf: Blob, doc: DocImpresion = document as unknown as DocImpresion): Promise<void> {
+  const url = URL.createObjectURL(pdf);
+  const marco = doc.createElement('iframe');
+  marco.setAttribute('aria-hidden', 'true');
+  marco.tabIndex = -1;
+  // Sin display:none: Chrome no carga el visor de PDF en un iframe oculto así.
+  marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none';
+
+  let reloj: ReturnType<typeof setTimeout> | undefined;
+  let limpio = false;
+  const limpiar = () => {
+    if (limpio) return;
+    limpio = true;
+    clearTimeout(reloj);
+    marco.onload = marco.onerror = null;
+    marco.remove();
+    URL.revokeObjectURL(url);
+    const i = limpiezas.indexOf(limpiar);
+    if (i >= 0) limpiezas.splice(i, 1);
+  };
+  limpiezas.push(limpiar);
+  while (limpiezas.length > MAX_IFRAMES_IMPRESION) limpiezas[0]();
+
+  return new Promise<void>((resolve, reject) => {
+    const fallar = (e: unknown) => {
+      limpiar();
+      reject(e instanceof Error ? e : new Error(String(e)));
+    };
+    reloj = setTimeout(() => fallar(new Error('la impresión no arrancó')), ESPERA_CARGA_IMPRESION_MS);
+    marco.onerror = () => fallar(new Error('no se pudo cargar el PDF para imprimir'));
+    marco.onload = () => {
+      clearTimeout(reloj);
+      reloj = setTimeout(() => {
+        try {
+          const w = marco.contentWindow;
+          if (!w) throw new Error('el navegador no dejó imprimir');
+          // Sin focus(): el foco tiene que quedarse en el campo de la pistola.
+          w.print();
+        } catch (e) {
+          fallar(e);
+          return;
+        }
+        reloj = setTimeout(limpiar, VIDA_IFRAME_MS);
+        resolve();
+      }, RESPIRO_VISOR_MS);
+    };
+    marco.src = url;
+    doc.body.appendChild(marco);
+  });
 }
 
 /** El PDF del sticker de la caja, sin bajarlo. */
