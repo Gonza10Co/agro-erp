@@ -460,6 +460,8 @@ model Cliente {
   nombre        String
   ciudad        String? // ciudad fiscal (la de la factura), NO la de entrega
   telefono      String? // contacto principal
+  telefono2     String? // hasta 3 teléfonos (pedido de David, 01-dic-2026)
+  telefono3     String?
   direccion     String? // domicilio / dirección fiscal
   tipoCredito   TipoCredito   @default(CONTADO)
   cupo          Decimal?      @db.Decimal(14, 2)

@@ -36,6 +36,12 @@ describe('buildInvoicePdf', () => {
     expect(p.vencimiento).toEqual(new Date('2026-12-20T15:00:00.000Z'));
   });
 
+  it('el cliente con varios teléfonos sale con todos en una línea', () => {
+    const f = producto();
+    f.cliente = { ...f.cliente!, telefono: null, telefono2: '3101112233', telefono3: '6082660000' };
+    expect(buildInvoicePdf(f).cliente.telefono).toBe('3101112233 · 6082660000');
+  });
+
   it('una entrega intermedia sale con su número y "Despacho parcial"', () => {
     const p = buildInvoicePdf(producto());
     expect(p.entrega).toBe('Entrega 2');

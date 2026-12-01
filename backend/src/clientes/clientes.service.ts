@@ -3,6 +3,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CrearClienteDto } from './dto/crear-cliente.dto';
 import { ActualizarClienteDto } from './dto/actualizar-cliente.dto';
 
+/**
+ * Hasta 3 teléfonos (01-dic-2026). Ausente = no se toca; vacío = se borra (NULL),
+ * así en la edición se puede quitar el teléfono 2 o 3 sin dejar un '' guardado.
+ */
+export function telefonos(dto: { telefono?: string; telefono2?: string; telefono3?: string }) {
+  const limpio = (v?: string) => (v === undefined ? undefined : v.trim() || null);
+  return { telefono: limpio(dto.telefono), telefono2: limpio(dto.telefono2), telefono3: limpio(dto.telefono3) };
+}
+
 @Injectable()
 export class ClientesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -18,7 +27,7 @@ export class ClientesService {
         nit: dto.nit,
         nombre: dto.nombre,
         ciudad: dto.ciudad,
-        telefono: dto.telefono,
+        ...telefonos(dto),
         direccion: dto.direccion,
         tipoCredito: dto.tipoCredito,
         cupo: dto.cupo,
@@ -50,7 +59,7 @@ export class ClientesService {
       data: {
         nombre: dto.nombre,
         ciudad: dto.ciudad,
-        telefono: dto.telefono,
+        ...telefonos(dto),
         direccion: dto.direccion,
         tipoCredito: dto.tipoCredito,
         cupo: dto.cupo,

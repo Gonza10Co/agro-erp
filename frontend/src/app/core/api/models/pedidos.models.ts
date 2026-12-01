@@ -11,6 +11,8 @@ export interface Cliente {
   nombre: string;
   ciudad?: string | null; // ciudad fiscal, NO la de entrega
   telefono?: string | null;
+  telefono2?: string | null;
+  telefono3?: string | null;
   direccion?: string | null; // domicilio / dirección fiscal
   tipoCredito: TipoCredito;
   cupo?: string | null;
@@ -164,7 +166,7 @@ export interface OPDelivery {
   factura?: { id: number; consecutivo: number } | null;
 }
 
-export interface CrearClienteDto { nit: string; nombre: string; ciudad?: string; telefono?: string; direccion?: string; tipoCredito?: TipoCredito; cupo?: number; }
+export interface CrearClienteDto { nit: string; nombre: string; ciudad?: string; telefono?: string; telefono2?: string; telefono3?: string; direccion?: string; tipoCredito?: TipoCredito; cupo?: number; }
 export interface CrearSedeDto { nombre: string; ciudad: string; direccion: string; telefono?: string; esPrincipal?: boolean; }
 export interface CrearOCTallaDto { tallaId: number; cantidad: number; }
 export type CalidadPT = 'PRIMERA' | 'SEGUNDA';
@@ -248,7 +250,7 @@ export interface Factura {
   estado: EstadoFactura;
   tipo?: TipoFactura;
   /** El detalle trae el cliente en la factura misma (las de servicio no tienen despacho). */
-  cliente?: Pick<Cliente, 'id' | 'nombre' | 'nit'> & Partial<Pick<Cliente, 'ciudad' | 'telefono' | 'direccion'>>;
+  cliente?: Pick<Cliente, 'id' | 'nombre' | 'nit'> & Partial<Pick<Cliente, 'ciudad' | 'telefono' | 'telefono2' | 'telefono3' | 'direccion'>>;
   linea?: LineaEmisor | null;
   despacho?: {
     consecutivo: number;

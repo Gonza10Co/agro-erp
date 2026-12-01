@@ -1,7 +1,7 @@
 import { OrdenCompra } from '../../../core/api/models/pedidos.models';
 import {
   EMPTY_FILTERS, activeFilterChips, applyOrderFilters, filterOptions, filtersFromParams,
-  filtersToParams, orderDay, orderTotals, removeFilter,
+  filtersToParams, orderDay, orderTotals, removeFilter, STATUS_TABS, statusCounts,
 } from './oc-filters.util';
 
 const oc = (o: Partial<OrdenCompra>): OrdenCompra => ({
@@ -101,5 +101,23 @@ describe('chips y opciones', () => {
     expect(sinRango.deliveryFrom).toBeNull();
     expect(sinRango.deliveryTo).toBeNull();
     expect(removeFilter(f, 'brandId').brandId).toBeNull();
+  });
+});
+
+describe('pestañas de estado', () => {
+  it('Todas va de última y es la de status null (la pestaña por defecto)', () => {
+    expect(STATUS_TABS.map((t) => t.label)).toEqual(['Borrador', 'Confirmadas', 'En producción', 'Cerradas', 'Anuladas', 'Todas']);
+    expect(STATUS_TABS[STATUS_TABS.length - 1].status).toBeNull();
+    expect(EMPTY_FILTERS.status).toBeNull();
+  });
+
+  it('cuenta por estado sobre todo lo cargado', () => {
+    expect(statusCounts(TODOS, EMPTY_FILTERS)).toEqual({ BORRADOR: 1, CONFIRMADA: 1, EN_PRODUCCION: 0, CERRADA: 0, ANULADA: 1, ALL: 3 });
+  });
+
+  it('los conteos respetan los demás filtros pero no el de estado (si no, las otras pestañas darían 0)', () => {
+    const f = { ...EMPTY_FILTERS, referenceId: 5, status: 'ANULADA' as const };
+    expect(statusCounts(TODOS, f)).toEqual({ BORRADOR: 0, CONFIRMADA: 1, EN_PRODUCCION: 0, CERRADA: 0, ANULADA: 1, ALL: 2 });
+    expect(statusCounts(TODOS, { ...EMPTY_FILTERS, delayed: true }).ALL).toBe(2);
   });
 });
