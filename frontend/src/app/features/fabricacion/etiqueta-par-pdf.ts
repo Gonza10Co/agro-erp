@@ -188,7 +188,9 @@ export function datosCajaDePar(p: ParDetalle, fecha = new Date()): DatosCaja {
     // ⚠️ Asunción hasta que JP/Mauricio respondan (plan 2026-09-11, pregunta 2):
     // una segunda no lleva marquilla ni va al cliente del pedido, así que el
     // sticker sale sin cliente y con la marca SEGUNDA bien visible.
-    cliente: p.calidad === 'SEGUNDA' || esDeLaFabrica(p) ? '' : (p.of?.op?.oc?.cliente?.nombre ?? ''),
+    // Sin cliente en ningún sticker (JP, 1-dic): las cajas las revenden distribuidores y
+    // no deben delatar al fabricante ni a quién se despachó. Queda en el sistema por el QR.
+    cliente: '',
     calidad: p.calidad === 'SEGUNDA' ? 'SEGUNDA' : 'PRIMERA',
     fecha,
   };

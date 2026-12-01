@@ -678,7 +678,7 @@ describe('EstacionComponent: sticker de la caja al escanear', () => {
     flushMicrotasks();
     ctx.fixture.detectChanges();
     expect(ctx.imprimir).toHaveBeenCalledTimes(1);
-    expect(ctx.imprimir.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({ codigo: 'OF1-0001', talla: '40', cliente: 'Cliente' }));
+    expect(ctx.imprimir.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({ codigo: 'OF1-0001', talla: '40', cliente: '' }));
     // El botón manual se queda, con el respaldo de bajar el PDF.
     const el = ctx.fixture.nativeElement as HTMLElement;
     // Con el automático prendido el botón es para REimprimir: no sale doble por costumbre.
