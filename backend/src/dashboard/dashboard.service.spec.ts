@@ -37,7 +37,7 @@ describe('DashboardService', () => {
     prisma.factura.aggregate.mockResolvedValue({ _sum: { total: 1000000 }, _count: { _all: 2 } });
     prisma.factura.findMany.mockResolvedValue([
       { total: 600000, fechaVencimiento: new Date('2026-05-01'), pagos: [{ monto: 100000 }] }, // saldo 500000, vencida
-      { total: 300000, fechaVencimiento: new Date('2026-12-01'), pagos: [] }, // saldo 300000, al día
+      { total: 300000, fechaVencimiento: new Date('2099-12-01'), pagos: [] }, // saldo 300000, al día (fecha lejana: la de 2026 se venció sola el 1-dic)
     ]);
     prisma.cliente.count.mockResolvedValue(1);
 
