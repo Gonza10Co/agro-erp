@@ -126,6 +126,15 @@ describe('oc-export', () => {
     expect(pedidos[0].entregas).toBe(2);
   });
 
+  it('la novedad del pedido sale en las dos hojas; sin novedad, null', () => {
+    const con = aplanarPedidos([oc({ followUpNote: 'Esperando suela de Bogotá' })]);
+    expect(con.pedidos[0].novedad).toBe('Esperando suela de Bogotá');
+    expect(con.tallas.every((t) => t.novedad === 'Esperando suela de Bogotá')).toBe(true);
+    const sin = aplanarPedidos([oc()]);
+    expect(sin.pedidos[0].novedad).toBeNull();
+    expect(sin.tallas[0].novedad).toBeNull();
+  });
+
   it('incluye los pedidos anulados (Power Query filtra)', () => {
     const { pedidos } = aplanarPedidos([oc(), oc({ consecutivo: 20, estado: 'ANULADA', ordenProduccion: null })]);
     expect(pedidos.map((p) => p.estado)).toEqual(['EN_PRODUCCION', 'ANULADA']);

@@ -112,6 +112,51 @@ describe('OcService', () => {
     });
   });
 
+  describe('setFollowUpNote', () => {
+    it.each(['BORRADOR', 'CONFIRMADA', 'EN_PRODUCCION', 'CERRADA', 'ANULADA'])(
+      'guarda la novedad con quién y cuándo en estado %s',
+      async (estado) => {
+        prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, estado });
+        prisma.ordenCompra.update.mockResolvedValue({ id: 9 });
+        await service.setFollowUpNote(9, '  Falta material: esperando suela  ', 3);
+        const arg = prisma.ordenCompra.update.mock.calls[0][0];
+        expect(arg.where).toEqual({ id: 9 });
+        expect(arg.data).toEqual({
+          followUpNote: 'Falta material: esperando suela',
+          followUpNoteAt: expect.any(Date),
+          followUpNoteById: 3,
+        });
+        // Del autor solo viaja el usuario, nunca la clave.
+        expect(arg.select.followUpNoteBy).toEqual({ select: { id: true, username: true } });
+      },
+    );
+
+    it('vacía, solo espacios o null la borra (también quién y cuándo)', async () => {
+      prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, estado: 'EN_PRODUCCION' });
+      for (const nota of ['', '   ', null]) {
+        prisma.ordenCompra.update.mockClear();
+        await service.setFollowUpNote(9, nota, 3);
+        expect(prisma.ordenCompra.update.mock.calls[0][0].data).toEqual({
+          followUpNote: null, followUpNoteAt: null, followUpNoteById: null,
+        });
+      }
+    });
+
+    it('rechaza más de 500 caracteres y un pedido que no existe', async () => {
+      prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, estado: 'BORRADOR' });
+      await expect(service.setFollowUpNote(9, 'x'.repeat(501), 3)).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.ordenCompra.update).not.toHaveBeenCalled();
+      prisma.ordenCompra.findUnique.mockResolvedValue(null);
+      await expect(service.setFollowUpNote(9, 'algo', 3)).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('500 caracteres exactos pasan', async () => {
+      prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, estado: 'CERRADA' });
+      await service.setFollowUpNote(9, 'x'.repeat(500), null);
+      expect(prisma.ordenCompra.update.mock.calls[0][0].data.followUpNote).toHaveLength(500);
+    });
+  });
+
   describe('cambiarFechaEntrega', () => {
     it('cambia la fecha en cualquier estado del pedido (también con OP)', async () => {
       prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, estado: 'EN_PRODUCCION' });

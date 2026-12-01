@@ -22,12 +22,14 @@ export interface OrderFilters {
   deliveryTo: string | null;
   delayed: boolean;
   partial: boolean;
+  /** Solo los pedidos con novedad de seguimiento escrita (gerencia, 01-dic). */
+  withNote: boolean;
 }
 
 export const EMPTY_FILTERS: OrderFilters = {
   client: '', brandId: null, referenceId: null, lineId: null, status: null,
   orderFrom: null, orderTo: null, deliveryFrom: null, deliveryTo: null,
-  delayed: false, partial: false,
+  delayed: false, partial: false, withNote: false,
 };
 
 export const ORDER_STATUSES: EstadoOC[] = ['BORRADOR', 'CONFIRMADA', 'EN_PRODUCCION', 'CERRADA', 'ANULADA'];
@@ -54,6 +56,7 @@ export function filtersFromParams(get: (k: string) => string | null): OrderFilte
     deliveryTo: fecha(get('deliveryTo')),
     delayed: get('delayed') === '1',
     partial: get('partial') === '1',
+    withNote: get('withNote') === '1',
   };
 }
 
@@ -71,6 +74,7 @@ export function filtersToParams(f: OrderFilters): Record<string, string | null> 
     deliveryTo: f.deliveryTo,
     delayed: f.delayed ? '1' : null,
     partial: f.partial ? '1' : null,
+    withNote: f.withNote ? '1' : null,
   };
 }
 
@@ -94,6 +98,9 @@ const enRango = (dia: string | null, desde: string | null, hasta: string | null)
   return (!desde || dia >= desde) && (!hasta || dia <= hasta);
 };
 
+/** ¿El pedido tiene novedad escrita? (texto no vacío) */
+export const hasFollowUpNote = (oc: OrdenCompra) => !!oc.followUpNote?.trim();
+
 export const isDelayed = (oc: OrdenCompra) => oc.estadoDemora === 'AMARILLO' || oc.estadoDemora === 'ROJO';
 
 /** Aplica todos los filtros a la vez. Marca y referencia entran si ALGUNA línea coincide. */
@@ -113,6 +120,7 @@ export function applyOrderFilters(ocs: OrdenCompra[], f: OrderFilters): OrdenCom
     if (!enRango(deliveryDay(oc), f.deliveryFrom, f.deliveryTo)) return false;
     if (f.partial && !oc.dispatch?.partial) return false;
     if (f.delayed && !isDelayed(oc)) return false;
+    if (f.withNote && !hasFollowUpNote(oc)) return false;
     return true;
   });
   // Las demoradas se ven con la más quedada arriba.
@@ -208,6 +216,7 @@ export function activeFilterChips(f: OrderFilters, o: FilterOptions): FilterChip
   if (f.deliveryFrom || f.deliveryTo) chips.push({ key: 'deliveryRange', label: `Entrega ${rango(f.deliveryFrom, f.deliveryTo)}` });
   if (f.delayed) chips.push({ key: 'delayed', label: 'Solo demoradas' });
   if (f.partial) chips.push({ key: 'partial', label: 'Con despacho parcial' });
+  if (f.withNote) chips.push({ key: 'withNote', label: 'Con novedad' });
   return chips;
 }
 
