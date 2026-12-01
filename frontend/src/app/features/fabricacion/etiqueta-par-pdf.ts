@@ -160,6 +160,20 @@ export interface DatosCaja {
   fecha: Date;
 }
 
+/**
+ * NIT de la propia fábrica. Gabriel (vía JP, 1-dic): muchas cajas las venden otras
+ * empresas y no deben mostrar quién las fabricó. Un pedido para stock (o a nombre de la
+ * fábrica) sale sin cliente en el sticker; los de un distribuidor conservan su nombre.
+ */
+export const NITS_FABRICA: readonly string[] = ['900735112'];
+
+export function esDeLaFabrica(p: ParDetalle): boolean {
+  const oc = p.of?.op?.oc;
+  if (!oc) return false;
+  const nit = (oc.cliente?.nit ?? '').replace(/\D/g, '');
+  return !!oc.paraStock || (!!nit && NITS_FABRICA.some((f) => nit.startsWith(f)));
+}
+
 export function datosCajaDePar(p: ParDetalle, fecha = new Date()): DatosCaja {
   return {
     codigo: p.codigo,
@@ -174,7 +188,7 @@ export function datosCajaDePar(p: ParDetalle, fecha = new Date()): DatosCaja {
     // ⚠️ Asunción hasta que JP/Mauricio respondan (plan 2026-09-11, pregunta 2):
     // una segunda no lleva marquilla ni va al cliente del pedido, así que el
     // sticker sale sin cliente y con la marca SEGUNDA bien visible.
-    cliente: p.calidad === 'SEGUNDA' ? '' : (p.of?.op?.oc?.cliente?.nombre ?? ''),
+    cliente: p.calidad === 'SEGUNDA' || esDeLaFabrica(p) ? '' : (p.of?.op?.oc?.cliente?.nombre ?? ''),
     calidad: p.calidad === 'SEGUNDA' ? 'SEGUNDA' : 'PRIMERA',
     fecha,
   };
