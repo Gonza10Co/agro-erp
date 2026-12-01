@@ -2,7 +2,7 @@ import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import {
   motivoFalloEtiqueta, nombrePdfLenguas, pdfEtiquetasLengua, ETIQUETA_LENGUA, toDataURLDe,
   printPdfBlob, printBoxLabel, iframesImpresionVivos, ESPERA_CARGA_IMPRESION_MS, RESPIRO_VISOR_MS,
-  VIDA_IFRAME_MS, MAX_IFRAMES_IMPRESION, datosCajaDePar, esDeLaFabrica,
+  VIDA_IFRAME_MS, MAX_IFRAMES_IMPRESION, datosCajaDePar, esDeLaFabrica, colorDePar,
 } from './etiqueta-par-pdf';
 import { ParNacido } from '../../core/api/models/fabricacion.models';
 
@@ -213,5 +213,29 @@ describe('sticker de la caja sin el nombre de la fábrica', () => {
 
   it('un pedido para stock sale sin cliente', () => {
     expect(datosCajaDePar(par({ paraStock: true, cliente: { nombre: 'OTRO', nit: '1' } })).cliente).toBe('');
+  });
+});
+
+describe('color de la bota en el sticker de la caja', () => {
+  const par = (nombre: string, opciones: any[] = []): any => ({
+    codigo: 'OF1-0001', calidad: 'PRIMERA', talla: { valor: 41 },
+    productoConfigurado: { nombreComercial: nombre, referencia: { codigo: '102' }, marca: { nombre: 'AGRO' }, opciones },
+    of: { consecutivo: 1, op: { oc: { paraStock: true } } },
+  });
+
+  it('usa la opción COLOR si el producto la tiene', () => {
+    expect(colorDePar(par('ALPACA', [{ opcion: { nombre: 'Miel', grupoOpcion: { codigo: 'COLOR' } } }]))).toBe('Miel');
+  });
+
+  it('si no, lo saca del nombre del producto', () => {
+    expect(colorDePar(par('ALPACA CAFÉ · Con puntera'))).toBe('CAFÉ');
+    expect(colorDePar(par('MILITAR CAFE · Con puntera · Estándar'))).toBe('CAFÉ');
+    expect(colorDePar(par('ALPACA SUELA AZUL · Con puntera'))).toBe('AZUL');
+    expect(colorDePar(par('ALPACA GRIS · Con puntera'))).toBe('GRIS');
+  });
+
+  it('sin color en el nombre sale NEGRO, que es la mayoría', () => {
+    expect(colorDePar(par('ALPACA · Con puntera'))).toBe('NEGRO');
+    expect(datosCajaDePar(par('FORTIA')).color).toBe('NEGRO');
   });
 });
