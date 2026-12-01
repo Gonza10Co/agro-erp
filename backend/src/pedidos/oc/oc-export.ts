@@ -46,6 +46,8 @@ export interface OCParaExportar {
   fechaEntrega: Date | null;
   fechaPedidoCliente: Date | null;
   observaciones: string | null;
+  /** Novedad del pedido (seguimiento de gerencia). Opcional para no romper llamadores viejos. */
+  followUpNote?: string | null;
   cliente: { nit: string | null; nombre: string };
   sedeEntrega: { nombre: string; ciudad: string } | null;
   linea: { nombre: string } | null;
@@ -81,6 +83,8 @@ export interface FilaPedidoExport {
   pendientes: number;
   valor: number | null;
   observaciones: string | null;
+  /** Novedad del pedido: por qué va demorado o qué pasa. */
+  novedad: string | null;
 }
 
 export interface FilaPedidoTallaExport {
@@ -111,6 +115,7 @@ export interface FilaPedidoTallaExport {
   precioUnitario: number | null;
   valor: number | null;
   observaciones: string | null;
+  novedad: string | null;
 }
 
 export interface PedidosExport {
@@ -203,6 +208,7 @@ export function aplanarPedidos(ocs: OCParaExportar[]): PedidosExport {
           precioUnitario: precio,
           valor: precio === null ? null : precio * t.cantidad,
           observaciones: oc.observaciones,
+          novedad: oc.followUpNote ?? null,
         });
       }
     }
@@ -231,6 +237,7 @@ export function aplanarPedidos(ocs: OCParaExportar[]): PedidosExport {
       pendientes: suma((x) => x.pendientes),
       valor: conPrecio.length ? conPrecio.reduce((acc, x) => acc + x.valor!, 0) : null,
       observaciones: oc.observaciones,
+      novedad: oc.followUpNote ?? null,
     });
   }
 

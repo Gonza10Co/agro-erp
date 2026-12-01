@@ -13,7 +13,7 @@ import { hojasPedidos, nombreArchivoPedidos } from './oc-export.util';
 import { dispatchDetail, partialDispatch } from '../../../shared/dispatch/dispatch-labels';
 import {
   EMPTY_FILTERS, FilterChip, OrderFilters, STATUS_TABS, statusCounts, activeFilterChips, applyOrderFilters,
-  filterOptions, filtersFromParams, filtersToParams, isDelayed, orderTotals, removeFilter,
+  filterOptions, filtersFromParams, filtersToParams, hasFollowUpNote, isDelayed, orderTotals, removeFilter,
 } from './oc-filters.util';
 import { downloadOrdersPdf } from './oc-list-pdf';
 
@@ -45,6 +45,16 @@ import { downloadOrdersPdf } from './oc-list-pdf';
             title="Pedidos a los que ya se les empezó a despachar y siguen abiertos"
           >
             Con despacho parcial ({{ parciales() }})
+          </button>
+          <button
+            class="btn btn-con-novedad"
+            type="button"
+            [class.btn-primary]="filters().withNote"
+            [disabled]="conNovedad() === 0 && !filters().withNote"
+            (click)="setFilters({ withNote: !filters().withNote })"
+            title="Pedidos con una novedad de seguimiento escrita (por qué van demorados o qué pasa)"
+          >
+            Con novedad ({{ conNovedad() }})
           </button>
           <button
             class="btn"
@@ -170,8 +180,20 @@ import { downloadOrdersPdf } from './oc-list-pdf';
               <tbody>
                 @for (oc of ocsVista(); track oc.id) {
                   <tr [class.is-selected]="seleccionada()?.id === oc.id" (click)="abrir(oc)" style="cursor:pointer">
-                    <td class="cell-mono">#{{ oc.consecutivo }}</td>
-                    <td>{{ oc.cliente?.nombre }}</td>
+                    <td class="cell-mono">
+                      #{{ oc.consecutivo }}
+                      @if (oc.followUpNote) {
+                        <span class="nota-ic" role="img" aria-label="Tiene novedad" [title]="'Novedad: ' + oc.followUpNote">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v4M12 14h.01"/></svg>
+                        </span>
+                      }
+                    </td>
+                    <td>
+                      {{ oc.cliente?.nombre }}
+                      @if (oc.followUpNote) {
+                        <div class="nota-linea" [title]="notaTitulo(oc)">{{ oc.followUpNote }}</div>
+                      }
+                    </td>
                     <td class="cell-sub">{{ oc.fecha | date:'dd/MM/yyyy' }}</td>
                     <td class="cell-sub">{{ oc.fechaEntrega ? (oc.fechaEntrega.slice(0, 10) | date:'dd/MM/yyyy') : '-' }}</td>
                     <td class="num">{{ fmt(oc.summary?.pairs ?? 0) }}</td>
@@ -215,6 +237,9 @@ import { downloadOrdersPdf } from './oc-list-pdf';
     .status-tabs{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding:0 var(--sp-2)}
     .status-tabs .tab{flex:0 0 auto;white-space:nowrap}
     .status-tabs .tab[aria-selected="false"] .badge-count{background:var(--surface-sunken);color:var(--text-muted)}
+    .nota-ic{display:inline-flex;vertical-align:middle;margin-left:var(--sp-1);color:var(--warning)}
+    .nota-ic svg{width:14px;height:14px}
+    .nota-linea{font-size:var(--text-caption);color:var(--text-muted);max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
     .desp-parcial{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin-top:var(--sp-1)}
     .filters{padding:var(--sp-3) var(--sp-4);margin-bottom:var(--sp-3)}
     .filters-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:var(--sp-3)}
@@ -256,6 +281,9 @@ export class OcListComponent {
 
   /** Cuántos pedidos van con despacho parcial. */
   parciales = computed(() => this.ocs().filter((o) => !!partialDispatch(o.dispatch)).length);
+
+  /** Cuántos pedidos tienen novedad escrita. */
+  conNovedad = computed(() => this.ocs().filter(hasFollowUpNote).length);
 
   options = computed(() => filterOptions(this.ocs()));
   chips = computed(() => activeFilterChips(this.filters(), this.options()));
@@ -348,6 +376,14 @@ export class OcListComponent {
   onEliminada(): void { this.cerrar(); this.cargar(); }
 
   badge(oc: OrdenCompra) { return badgeOC(oc.estado); }
+
+  /** Texto completo de la novedad con quién y cuándo (el title de la línea truncada). */
+  notaTitulo(oc: OrdenCompra): string {
+    const quien = oc.followUpNoteBy?.username;
+    const cuando = oc.followUpNoteAt ? new Date(oc.followUpNoteAt).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' }) : '';
+    const meta = [quien, cuando].filter(Boolean).join(' · ');
+    return meta ? `${oc.followUpNote}\n(${meta})` : oc.followUpNote ?? '';
+  }
   parcial(oc: OrdenCompra) { return partialDispatch(oc.dispatch); }
   detalle = dispatchDetail;
 

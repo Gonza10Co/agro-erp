@@ -17,6 +17,7 @@ import { CrearOCDto } from './dto/crear-oc.dto';
 import { ActualizarOCDto } from './dto/actualizar-oc.dto';
 import { CambiarFechaEntregaDto } from './dto/cambiar-fecha-entrega.dto';
 import { CambiarFechaPedidoClienteDto } from './dto/cambiar-fecha-pedido-cliente.dto';
+import { FollowUpNoteDto } from './dto/follow-up-note.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('pedidos/oc')
@@ -59,6 +60,14 @@ export class OcController {
     @Body() dto: CambiarFechaPedidoClienteDto,
   ) {
     return this.oc.cambiarFechaPedidoCliente(id, dto.fechaPedidoCliente);
+  }
+  /** Novedad del pedido: se escribe en CUALQUIER estado (los confirmados no se editan). */
+  @Patch(':id/follow-up-note') setFollowUpNote(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: FollowUpNoteDto,
+    @Req() req: any,
+  ) {
+    return this.oc.setFollowUpNote(id, dto.note ?? null, req.user?.sub ?? null);
   }
   @Post(':id/confirmar') confirmar(@Param('id', ParseIntPipe) id: number) {
     return this.oc.confirmar(id);

@@ -18,9 +18,12 @@ const OC_BORRADOR = {
 };
 
 describe('OcDetalleComponent', () => {
-  let apiMock: { obtenerOC: jasmine.Spy; obtenerCosteoOC: jasmine.Spy; confirmarOC: jasmine.Spy; generarOP: jasmine.Spy; cambiarFechaEntregaOC: jasmine.Spy; cambiarFechaPedidoClienteOC: jasmine.Spy; unconfirmOC: jasmine.Spy };
+  let apiMock: { obtenerOC: jasmine.Spy; obtenerCosteoOC: jasmine.Spy; confirmarOC: jasmine.Spy; generarOP: jasmine.Spy; cambiarFechaEntregaOC: jasmine.Spy; cambiarFechaPedidoClienteOC: jasmine.Spy; unconfirmOC: jasmine.Spy; setFollowUpNoteOC: jasmine.Spy };
   function setup(ocId = 7, rol: string | null = 'ADMIN') {
     apiMock = {
+      setFollowUpNoteOC: jasmine.createSpy('setFollowUpNoteOC').and.returnValue(of({
+        id: 7, followUpNote: 'Esperando suela', followUpNoteAt: '2026-12-01T15:30:00.000Z', followUpNoteBy: { id: 2, username: 'david' },
+      })),
       unconfirmOC: jasmine.createSpy('unconfirmOC').and.returnValue(of({ id: 7, estado: 'BORRADOR' })),
       obtenerOC: jasmine.createSpy('obtenerOC').and.returnValue(of(OC_BORRADOR)),
       obtenerCosteoOC: jasmine.createSpy('obtenerCosteoOC').and.returnValue(of(null)),
@@ -70,6 +73,63 @@ describe('OcDetalleComponent', () => {
     expect(apiMock.cambiarFechaPedidoClienteOC).toHaveBeenCalledWith(7, '2026-11-01');
     fixture.componentInstance.guardarFechaPedidoCliente('');
     expect(apiMock.cambiarFechaPedidoClienteOC).toHaveBeenCalledWith(7, null);
+  });
+
+  describe('Novedad del pedido', () => {
+    const host = (f: any) => f.nativeElement as HTMLElement;
+
+    it('muestra la novedad con quién y cuándo', () => {
+      const fixture = setup();
+      apiMock.obtenerOC.and.returnValue(of({ ...OC_BORRADOR, estado: 'CONFIRMADA',
+        followUpNote: 'Falta material: cuero negro', followUpNoteAt: '2026-12-01T15:30:00.000Z', followUpNoteBy: { id: 2, username: 'david' } }));
+      fixture.detectChanges();
+      const box = host(fixture).querySelector('.novedad')!;
+      expect(box.textContent).toContain('Novedad del pedido');
+      expect(box.textContent).toContain('Falta material: cuero negro');
+      expect(box.textContent).toContain('david');
+      expect(box.querySelector('.btn-editar-nota')!.textContent).toContain('Editar');
+    });
+
+    for (const estado of ['BORRADOR', 'CONFIRMADA', 'EN_PRODUCCION', 'CERRADA']) {
+      it(`se edita y guarda con el pedido en ${estado}`, () => {
+        const fixture = setup();
+        apiMock.obtenerOC.and.returnValue(of({ ...OC_BORRADOR, estado }));
+        const changed = jasmine.createSpy('changed');
+        fixture.componentInstance.changed.subscribe(changed);
+        fixture.detectChanges();
+        (host(fixture).querySelector('.btn-editar-nota') as HTMLButtonElement).click();
+        fixture.detectChanges();
+        expect(host(fixture).querySelector('textarea.nota-input')).toBeTruthy();
+        fixture.componentInstance.notaTexto = '  Esperando suela  ';
+        (host(fixture).querySelector('.btn-guardar-nota') as HTMLButtonElement).click();
+        fixture.detectChanges();
+        expect(apiMock.setFollowUpNoteOC).toHaveBeenCalledWith(7, 'Esperando suela');
+        expect(fixture.componentInstance.editandoNota()).toBe(false);
+        expect(fixture.componentInstance.oc()!.followUpNote).toBe('Esperando suela');
+        expect(host(fixture).querySelector('.novedad')!.textContent).toContain('david');
+        expect(changed).toHaveBeenCalled();
+      });
+    }
+
+    it('guardar vacía la borra (manda null)', () => {
+      const fixture = setup();
+      apiMock.setFollowUpNoteOC.and.returnValue(of({ id: 7, followUpNote: null, followUpNoteAt: null, followUpNoteBy: null }));
+      apiMock.obtenerOC.and.returnValue(of({ ...OC_BORRADOR, followUpNote: 'vieja' }));
+      fixture.detectChanges();
+      fixture.componentInstance.editarNota();
+      fixture.componentInstance.notaTexto = '   ';
+      fixture.componentInstance.guardarNota();
+      expect(apiMock.setFollowUpNoteOC).toHaveBeenCalledWith(7, null);
+      expect(fixture.componentInstance.oc()!.followUpNote).toBeNull();
+    });
+
+    it('el rol de solo consulta ve la novedad pero no el botón', () => {
+      const fixture = setup(7, 'CONSULTA');
+      apiMock.obtenerOC.and.returnValue(of({ ...OC_BORRADOR, estado: 'EN_PRODUCCION', followUpNote: 'Esperando suela' }));
+      fixture.detectChanges();
+      expect(host(fixture).querySelector('.novedad')!.textContent).toContain('Esperando suela');
+      expect(host(fixture).querySelector('.btn-editar-nota')).toBeNull();
+    });
   });
 
   it('carga el detalle de la OC al iniciar', () => {

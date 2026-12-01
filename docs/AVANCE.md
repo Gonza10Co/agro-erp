@@ -7,6 +7,17 @@
 > Última actualización: **2026-10-05** · Stack: Angular 19 + signals · NestJS + Prisma · PostgreSQL
 > Deploy: front → Vercel · back → Railway (ver memoria `urls-produccion`).
 >
+> **📝 NOVEDAD DEL PEDIDO (2026-12-01), en `feat/oc-follow-up-note`, sin desplegar.** Pedido de David
+> (gerente): un comentario de seguimiento por OC ("falta material", "esperando suela"). Campos
+> `followUpNote` (VARCHAR 500), `followUpNoteAt` y `followUpNoteById` (migración
+> `20261201150000_oc_follow_up_note`, solo `ADD COLUMN` nullable + FK a `User`). `PATCH
+> /pedidos/oc/:id/follow-up-note` `{note}` funciona en CUALQUIER estado (el pedido confirmado no
+> se edita, la novedad sí); vacía la borra con quién y cuándo. Mismos permisos que confirmar: todo
+> rol sin lista blanca; CONSULTA, JEFE_CORTE y ESTACION reciben 403 (lo cubre el barrido). Front:
+> recuadro "Novedad del pedido" en el detalle (Editar/Guardar con `puedeEditar`), la novedad bajo
+> el cliente en la lista (truncada, title completo con autor y hora), ícono junto al número, botón
+> "Con novedad (N)" (`?withNote=1`) y columna "Novedad" en las dos hojas del Excel.
+>
 > **🗂️ PESTAÑAS DE ESTADO EN LAS OC + 3 TELÉFONOS POR CLIENTE (2026-12-01), en `feat/oc-tabs-phones`,
 > sin desplegar.** Pedido de David (gerente). Lista de OC: pestañas Borrador · Confirmadas · En
 > producción · Cerradas · Anuladas · Todas, con conteo que respeta los demás filtros (cliente,

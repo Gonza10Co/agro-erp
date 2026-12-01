@@ -87,6 +87,18 @@ describe('CONSULTA contra los controladores reales', () => {
     ]);
   });
 
+  it('la novedad del pedido es escritura: CONSULTA, JEFE_CORTE y ESTACION quedan afuera', () => {
+    const ruta = '/pedidos/oc/:id/follow-up-note';
+    expect(todos.some((e) => e.metodo === 'PATCH' && e.ruta === ruta)).toBe(true);
+    for (const rol of ['CONSULTA', 'JEFE_CORTE', 'ESTACION']) {
+      expect(rolPuedeLlamar(rol, 'PATCH', '/pedidos/oc/7/follow-up-note')).toBe(false);
+    }
+    // Gerencia y demás roles sin lista blanca sí pasan (los mismos que confirman pedidos).
+    for (const rol of ['ADMIN', 'GERENTE']) {
+      expect(rolPuedeLlamar(rol, 'PATCH', '/pedidos/oc/7/follow-up-note')).toBe(true);
+    }
+  });
+
   it('todos los GET pasan la lista blanca menos los de usuarios', () => {
     const cerrados = todos
       .filter((e) => e.metodo === 'GET' && !rolPuedeLlamar('CONSULTA', e.metodo, e.ruta))

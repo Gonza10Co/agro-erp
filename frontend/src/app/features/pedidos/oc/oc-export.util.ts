@@ -12,7 +12,7 @@ export const COLUMNAS_PEDIDOS = [
   'Pedido', 'OC cliente', 'Cliente', 'NIT', 'Sede', 'Ciudad entrega', 'Línea', 'Tipo', 'Estado',
   'Fecha pedido cliente', 'Subido al ERP', 'Confirmado', 'Fecha entrega', 'OP', 'Estado OP',
   'Referencias', 'Marcas', 'Productos', 'Total pares', 'De bodega', 'A producir', 'Despachados',
-  'Entregas', 'Pendientes', 'Valor', 'Observaciones',
+  'Entregas', 'Pendientes', 'Valor', 'Observaciones', 'Novedad',
 ];
 
 export const COLUMNAS_TALLAS = [
@@ -20,7 +20,7 @@ export const COLUMNAS_TALLAS = [
   'Fecha pedido cliente', 'Subido al ERP', 'Confirmado', 'Fecha entrega',
   'Referencia', 'Marca', 'Producto', 'Código', 'Calidad', 'Talla', 'Pares pedidos',
   'De bodega', 'A producir', 'Despachados', 'Pendientes', 'OP', 'Estado OP',
-  'Precio unitario', 'Valor', 'Observaciones',
+  'Precio unitario', 'Valor', 'Observaciones', 'Novedad',
 ];
 
 const CALIDAD: Record<CalidadPT, string> = { PRIMERA: 'Primera', SEGUNDA: 'Segunda' };
@@ -38,7 +38,7 @@ export function hojasPedidos(d: PedidosExport): Hoja[] {
       celdaFecha(p.fechaPedidoCliente), celdaFecha(p.fechaSubida), celdaFecha(p.fechaConfirmacion), celdaFecha(p.fechaEntrega),
       op(p.opConsecutivo), p.opEstado ? badgeOP(p.opEstado)?.label ?? p.opEstado : null,
       p.referencias, p.marcas, p.productos,
-      p.totalPares, p.deBodega, p.aProducir, p.despachados, p.entregas, p.pendientes, p.valor, p.observaciones,
+      p.totalPares, p.deBodega, p.aProducir, p.despachados, p.entregas, p.pendientes, p.valor, p.observaciones, p.novedad ?? null,
     ]);
   }
 
@@ -50,7 +50,7 @@ export function hojasPedidos(d: PedidosExport): Hoja[] {
       t.referencia, t.marca, t.producto, t.codigo, CALIDAD[t.calidad] ?? t.calidad, t.talla, t.cantidad,
       t.deBodega, t.aProducir, t.despachados, t.pendientes,
       op(t.opConsecutivo), t.opEstado ? badgeOP(t.opEstado)?.label ?? t.opEstado : null,
-      t.precioUnitario, t.valor, t.observaciones,
+      t.precioUnitario, t.valor, t.observaciones, t.novedad ?? null,
     ]);
   }
 
@@ -58,13 +58,13 @@ export function hojasPedidos(d: PedidosExport): Hoja[] {
     {
       nombre: 'Pedidos',
       filas: pedidos,
-      anchos: [9, 14, 34, 13, 14, 14, 11, 9, 14, 12, 12, 12, 12, 8, 14, 14, 24, 34, 9, 9, 9, 11, 9, 10, 13, 40],
+      anchos: [9, 14, 34, 13, 14, 14, 11, 9, 14, 12, 12, 12, 12, 8, 14, 14, 24, 34, 9, 9, 9, 11, 9, 10, 13, 40, 40],
       congelar: { filas: 1 },
     },
     {
       nombre: 'Pedidos por talla',
       filas: tallas,
-      anchos: [9, 14, 34, 13, 11, 9, 14, 12, 12, 12, 12, 9, 22, 34, 12, 9, 6, 9, 9, 9, 11, 10, 8, 14, 11, 13, 40],
+      anchos: [9, 14, 34, 13, 11, 9, 14, 12, 12, 12, 12, 9, 22, 34, 12, 9, 6, 9, 9, 9, 11, 10, 8, 14, 11, 13, 40, 40],
       congelar: { filas: 1 },
     },
   ];

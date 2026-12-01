@@ -34,6 +34,18 @@ describe('applyOrderFilters', () => {
     expect(ids(applyOrderFilters(TODOS, EMPTY_FILTERS))).toEqual([1, 2, 3]);
   });
 
+  it('con novedad: solo los pedidos con texto escrito (no cuenta el vacío) y viaja en la URL', () => {
+    const conNota = [oc({ ...A, followUpNote: 'Esperando suela' }), oc({ ...B, followUpNote: '   ' }), C];
+    const f = { ...EMPTY_FILTERS, withNote: true };
+    expect(ids(applyOrderFilters(conNota, f))).toEqual([1]);
+    expect(filtersToParams(f)['withNote']).toBe('1');
+    expect(filtersToParams(EMPTY_FILTERS)['withNote']).toBeNull();
+    expect(filtersFromParams((k) => (k === 'withNote' ? '1' : null)).withNote).toBe(true);
+    const chips = activeFilterChips(f, filterOptions(conNota));
+    expect(chips.map((c) => c.label)).toContain('Con novedad');
+    expect(removeFilter(f, 'withNote').withNote).toBe(false);
+  });
+
   it('cliente: busca por nombre sin tildes ni mayúsculas y por NIT', () => {
     expect(ids(applyOrderFilters(TODOS, { ...EMPTY_FILTERS, client: 'garcia' }))).toEqual([2]);
     expect(ids(applyOrderFilters(TODOS, { ...EMPTY_FILTERS, client: '900111' }))).toEqual([1, 3]);

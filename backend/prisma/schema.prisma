@@ -34,6 +34,7 @@ model User {
   eventosRegistrados     EventoTrazabilidad[]
   ptReassignments        PtReassignment[]
   ocsUnconfirmed         OrdenCompra[]          @relation("OcUnconfirmedBy")
+  ocsFollowUpNotes       OrdenCompra[]          @relation("OcFollowUpNoteBy")
 }
 
 model RefreshToken {
@@ -546,6 +547,12 @@ model OrdenCompra {
   unconfirmedById     Int?
   unconfirmedBy       User?        @relation("OcUnconfirmedBy", fields: [unconfirmedById], references: [id])
   unconfirmedOpNumber Int?
+  // Novedad del pedido (gerencia, 2026-12-01): por qué va demorado o qué pasa ("falta
+  // material", "esperando suela"). Se edita en CUALQUIER estado; vacía se borra.
+  followUpNote        String?      @db.VarChar(500)
+  followUpNoteAt      DateTime?
+  followUpNoteById    Int?
+  followUpNoteBy      User?        @relation("OcFollowUpNoteBy", fields: [followUpNoteById], references: [id])
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
