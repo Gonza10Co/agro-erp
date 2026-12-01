@@ -1,4 +1,9 @@
-import { motivoFalloEtiqueta, nombrePdfLenguas, pdfEtiquetasLengua, ETIQUETA_LENGUA, toDataURLDe } from './etiqueta-par-pdf';
+import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
+import {
+  motivoFalloEtiqueta, nombrePdfLenguas, pdfEtiquetasLengua, ETIQUETA_LENGUA, toDataURLDe,
+  printPdfBlob, printBoxLabel, iframesImpresionVivos, ESPERA_CARGA_IMPRESION_MS, RESPIRO_VISOR_MS,
+  VIDA_IFRAME_MS, MAX_IFRAMES_IMPRESION,
+} from './etiqueta-par-pdf';
 import { ParNacido } from '../../core/api/models/fabricacion.models';
 
 const lengua = (codigo: string, talla: string): ParNacido => ({
@@ -50,5 +55,141 @@ describe('toDataURLDe', () => {
 
   it('falla con un mensaje claro si no viene en ninguna de las dos', () => {
     expect(() => toDataURLDe({})).toThrowError(/generador de QR/);
+  });
+});
+
+describe('imprimir el sticker de la caja sin bajarlo', () => {
+  const caja = {
+    codigo: 'OF7-0001', talla: '40', referencia: '101', producto: 'Bota', marca: 'Agro', color: 'NEGRO',
+    cliente: 'Cliente', calidad: 'PRIMERA' as const, fecha: new Date(2026, 11, 1),
+  };
+
+  /** Un documento falso: el iframe "carga" en el siguiente tick y su print es un espía. */
+  function docFalso(opts: { printFalla?: boolean; nuncaCarga?: boolean } = {}) {
+    const marcos: any[] = [];
+    const doc = {
+      createElement: () => {
+        const m: any = {
+          style: { cssText: '' }, src: '', tabIndex: 0, onload: null, onerror: null,
+          setAttribute: jasmine.createSpy('setAttribute'),
+          remove: jasmine.createSpy('remove'),
+          contentWindow: {
+            print: jasmine.createSpy('print').and.callFake(() => {
+              if (opts.printFalla) throw new Error('bloqueado');
+            }),
+          },
+        };
+        marcos.push(m);
+        return m;
+      },
+      body: { appendChild: (m: any) => { if (!opts.nuncaCarga) setTimeout(() => m.onload?.()); } },
+    };
+    return { doc, marcos };
+  }
+
+  it('carga el PDF en un iframe oculto, imprime y a la vuelta del minuto lo quita y revoca la URL', fakeAsync(() => {
+    const revocar = spyOn(URL, 'revokeObjectURL').and.callThrough();
+    const { doc, marcos } = docFalso();
+    let listo = false;
+    printPdfBlob(new Blob(['%PDF'], { type: 'application/pdf' }), doc as any).then(() => (listo = true));
+    flushMicrotasks();
+    expect(marcos[0].src).toMatch(/^blob:/);
+    // Tamaño real fuera de pantalla: con 0x0 Chrome puede imprimir en blanco.
+    expect(marcos[0].style.cssText).toContain('left:-10000px');
+    expect(marcos[0].style.cssText).toContain('width:60mm');
+    tick(0);
+    tick(RESPIRO_VISOR_MS);
+    expect(marcos[0].contentWindow.print).toHaveBeenCalledTimes(1);
+    expect(listo).toBeTrue();
+    expect(marcos[0].remove).not.toHaveBeenCalled();
+    tick(VIDA_IFRAME_MS);
+    expect(marcos[0].remove).toHaveBeenCalled();
+    expect(revocar).toHaveBeenCalledWith(marcos[0].src);
+    expect(iframesImpresionVivos()).toBe(0);
+  }));
+
+  it('una ráfaga va en fila: cada iframe nace cuando el anterior ya imprimió, y no se acumulan', fakeAsync(() => {
+    const { doc, marcos } = docFalso();
+    const n = MAX_IFRAMES_IMPRESION + 2;
+    let listos = 0;
+    for (let i = 0; i < n; i++) void printPdfBlob(new Blob(['%PDF']), doc as any).then(() => listos++);
+    flushMicrotasks();
+    expect(marcos.length).toBe(1); // el segundo espera a que el primero llame a print()
+    for (let i = 0; i < n; i++) {
+      tick(0);
+      tick(RESPIRO_VISOR_MS);
+    }
+    expect(listos).toBe(n);
+    expect(marcos.every((m) => m.contentWindow.print.calls.count() === 1)).toBeTrue();
+    expect(iframesImpresionVivos()).toBe(MAX_IFRAMES_IMPRESION);
+    expect(marcos[0].remove).toHaveBeenCalled();
+    expect(marcos[1].remove).toHaveBeenCalled();
+    expect(marcos[2].remove).not.toHaveBeenCalled();
+    tick(VIDA_IFRAME_MS);
+    expect(iframesImpresionVivos()).toBe(0);
+  }));
+
+  it('un iframe que no carga rechaza (no se queda colgado) y la fila sigue con el siguiente', fakeAsync(() => {
+    const colgado = docFalso({ nuncaCarga: true });
+    const bien = docFalso();
+    let error: unknown;
+    let listo = false;
+    printPdfBlob(new Blob(['%PDF']), colgado.doc as any).catch((e) => (error = e));
+    printPdfBlob(new Blob(['%PDF']), bien.doc as any).then(() => (listo = true));
+    flushMicrotasks();
+    expect(bien.marcos.length).toBe(0);
+    tick(ESPERA_CARGA_IMPRESION_MS);
+    expect((error as Error).message).toContain('no arrancó');
+    tick(0);
+    tick(RESPIRO_VISOR_MS);
+    expect(listo).toBeTrue();
+    tick(VIDA_IFRAME_MS);
+    expect(iframesImpresionVivos()).toBe(0);
+  }));
+
+  it('si print revienta, rechaza y limpia', fakeAsync(() => {
+    const { doc, marcos } = docFalso({ printFalla: true });
+    let error: unknown;
+    printPdfBlob(new Blob(['%PDF']), doc as any).catch((e) => (error = e));
+    tick(0);
+    tick(RESPIRO_VISOR_MS);
+    expect((error as Error).message).toBe('bloqueado');
+    expect(marcos[0].remove).toHaveBeenCalled();
+    expect(iframesImpresionVivos()).toBe(0);
+  }));
+
+  it('si el iframe nunca carga, se rinde a los 10 s', fakeAsync(() => {
+    const { doc } = docFalso({ nuncaCarga: true });
+    let error: unknown;
+    printPdfBlob(new Blob(['%PDF']), doc as any).catch((e) => (error = e));
+    tick(ESPERA_CARGA_IMPRESION_MS);
+    expect((error as Error).message).toContain('no arrancó');
+    expect(iframesImpresionVivos()).toBe(0);
+  }));
+
+  it('printBoxLabel manda el PDF de 60x30 a la impresora sin bajarlo', async () => {
+    const imprimir = jasmine.createSpy('imprimir').and.resolveTo();
+    const bajar = jasmine.createSpy('bajar');
+    expect(await printBoxLabel(caja, { imprimir, bajar })).toEqual({ via: 'impresora' });
+    const blob = imprimir.calls.mostRecent().args[0] as Blob;
+    expect(blob.type).toBe('application/pdf');
+    expect(blob.size).toBeGreaterThan(500);
+    expect(bajar).not.toHaveBeenCalled();
+  });
+
+  it('printBoxLabel con bajarSiFalla: false no baja nada (para no inundar de descargas)', async () => {
+    const imprimir = jasmine.createSpy('imprimir').and.rejectWith(new Error('sin impresora'));
+    const bajar = jasmine.createSpy('bajar');
+    const r = await printBoxLabel(caja, { imprimir, bajar, bajarSiFalla: false });
+    expect(r).toEqual({ via: 'ninguna', motivo: 'No se pudo mandar a la impresora (sin impresora).' });
+    expect(bajar).not.toHaveBeenCalled();
+  });
+
+  it('printBoxLabel cae a bajar el PDF de siempre y devuelve el motivo', async () => {
+    const imprimir = jasmine.createSpy('imprimir').and.rejectWith(new Error('sin impresora'));
+    const bajar = jasmine.createSpy('bajar');
+    const r = await printBoxLabel(caja, { imprimir, bajar });
+    expect(r).toEqual({ via: 'descarga', motivo: 'No se pudo mandar a la impresora (sin impresora).' });
+    expect(bajar).toHaveBeenCalledWith(jasmine.anything(), 'caja-OF7-0001.pdf');
   });
 });

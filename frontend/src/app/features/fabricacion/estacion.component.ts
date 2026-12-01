@@ -1,3 +1,4 @@
+import { finalize } from 'rxjs';
 import { Component, DestroyRef, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -13,7 +14,7 @@ import { puedeVerSeccion } from '../../core/auth/modulos';
 import { LectorCamara, abrirLectorCamara, hayCamara } from './lector-camara';
 import {
   descargarEtiquetasLengua, descargarStickerCaja, datosCajaDePar, datosLenguaDePar,
-  motivoFalloEtiqueta, precargarGeneradorEtiquetas,
+  motivoFalloEtiqueta, precargarGeneradorEtiquetas, printBoxLabel,
 } from './etiqueta-par-pdf';
 import { agruparPrograma } from './programa-of';
 import { normalizarCodigoPar } from './codigo-par';
@@ -51,6 +52,39 @@ function leerHoy(estacion: string): number {
     return 0;
   }
 }
+
+/**
+ * Stickers de caja por imprimir, guardados en la tablet: sobreviven a un F5 o a
+ * cambiar de pantalla. EN_VUELO son los que se estaban imprimiendo solos: si la
+ * pantalla se cierra a mitad de camino, al volver pasan a la lista de pendientes.
+ */
+export const CLAVE_STICKERS_PENDIENTES = 'agro.stickers.pendientes';
+export const CLAVE_STICKERS_EN_VUELO = 'agro.stickers.enVuelo';
+const MAX_STICKERS_GUARDADOS = 500;
+function leerLista(clave: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(clave) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function guardarLista(clave: string, l: string[]): void {
+  try {
+    if (l.length) localStorage.setItem(clave, JSON.stringify(l.slice(-MAX_STICKERS_GUARDADOS)));
+    else localStorage.removeItem(clave);
+  } catch { /* sin storage: la lista vive solo en memoria */ }
+}
+/** Al abrir la pantalla: lo que quedó en vuelo pasa a pendientes. */
+function recuperarPendientes(): string[] {
+  const l = [...new Set([...leerLista(CLAVE_STICKERS_PENDIENTES), ...leerLista(CLAVE_STICKERS_EN_VUELO)])];
+  guardarLista(CLAVE_STICKERS_PENDIENTES, l);
+  guardarLista(CLAVE_STICKERS_EN_VUELO, []);
+  return l;
+}
+
+/** Fallos de impresión seguidos a partir de los cuales el automático deja de bajar PDF. */
+export const MAX_DESCARGAS_SEGUIDAS = 2;
 
 /** Nacer pares sin señal no se puede: el código lo da el servidor. */
 const SIN_RED_NACER =
@@ -108,6 +142,12 @@ import { ConfigEstacion, leerConfig, guardarConfig } from './config-estacion';
               @for (m of maquinas(); track m.id) { <option [ngValue]="m.id">{{ m.nombre }}</option> }
             </select>
           </label>
+          @if (selEsPT()) {
+            <label class="check-auto">
+              <input type="checkbox" [(ngModel)]="selStickerAuto" />
+              Imprimir el sticker de la caja al escanear
+            </label>
+          }
           <div class="acciones">
             <button class="btn btn-primary" type="button" [disabled]="!selEstacion || selOperario == null" (click)="guardar()">Listo, esta es {{ nombreSel() }} ✓</button>
             @if (config()) { <button class="btn" type="button" (click)="configurando.set(false)">Cancelar</button> }
@@ -118,7 +158,7 @@ import { ConfigEstacion, leerConfig, guardarConfig } from './config-estacion';
         <div class="cabecera">
           <div>
             <div class="est-nombre">{{ estacionActual()?.nombre }}</div>
-            <div class="cell-sub">{{ operarioNombre() }}@if (maquinaNombre()) { · {{ maquinaNombre() }} }</div>
+            <div class="cell-sub">{{ operarioNombre() }}@if (maquinaNombre()) { · {{ maquinaNombre() }} }@if (stickerAuto()) { · 🖨 sticker automático }</div>
           </div>
           <div class="hoy">
             <div class="hoy-num">{{ hoy() }}</div>
@@ -158,6 +198,23 @@ import { ConfigEstacion, leerConfig, guardarConfig } from './config-estacion';
                 <button class="btn btn-sm" type="button" (click)="descartarRechazo(r.id)">Descartar</button>
               </div>
             }
+          </div>
+        }
+
+        <!-- ── Stickers de caja que no salieron solos (pistolazos sin señal o impresión fallida) ── -->
+        @if (esPT() && stickersPendientes().length) {
+          <div class="stickers-pend" role="status" style="margin-bottom:var(--sp-3);padding:var(--sp-3);border-radius:var(--r-lg);border:2px solid var(--warning)">
+            <div class="rech-cab">
+              <div class="ph-title">Stickers de caja por imprimir ({{ stickersPendientes().length }})</div>
+              @if (stickersPendientes().length > 1) {
+                <button class="btn btn-sm" type="button" (click)="imprimirPendientes()">Imprimir todos</button>
+              }
+            </div>
+            <div class="stickers-lista">
+              @for (cod of stickersPendientes(); track cod) {
+                <button class="btn btn-sm mono" type="button" (click)="imprimirSticker(cod)">🏷️ {{ cod }}</button>
+              }
+            </div>
           </div>
         }
 
@@ -315,7 +372,10 @@ import { ConfigEstacion, leerConfig, guardarConfig } from './config-estacion';
               <div class="res-titulo">{{ r.titulo }}</div>
               @if (r.detalle) { <div class="res-detalle">{{ r.detalle }}</div> }
               @if (r.sticker) {
-                <button class="btn btn-sm" type="button" (click)="imprimirSticker(r.sticker)">Imprimir sticker de la caja 🏷️</button>
+                <div class="sticker-acc">
+                  <button class="btn btn-sm" type="button" (click)="imprimirSticker(r.sticker)">{{ stickerAuto() ? 'Volver a imprimir el sticker de la caja' : 'Imprimir sticker de la caja' }} 🏷️</button>
+                  <a class="bajar-pdf cell-sub" href="" (click)="$event.preventDefault(); bajarSticker(r.sticker)">bajar PDF</a>
+                </div>
               }
               @if (r.tanda?.length) {
                 <button class="btn btn-sm" type="button" (click)="imprimirTanda(r.tanda!)">Volver a imprimir {{ r.tanda!.length === 1 ? 'la etiqueta' : 'las ' + r.tanda!.length + ' etiquetas' }} de esta tanda 🏷️</button>
@@ -339,6 +399,8 @@ import { ConfigEstacion, leerConfig, guardarConfig } from './config-estacion';
     .adelanto-fila .tanda{width:90px;height:48px}
     .adelanto .btn-sm{align-self:flex-start}
     .scan-nacer{margin-top:var(--sp-5);padding-top:var(--sp-3);border-top:var(--bw) solid var(--border)}
+    .config .check-auto{flex-direction:row;align-items:center}
+    .sticker-acc,.stickers-lista{display:flex;gap:var(--sp-2);align-items:center;flex-wrap:wrap}
     .res-error-imp{color:var(--error);font-weight:var(--fw-semibold);margin-top:var(--sp-2)}
     .config{display:flex;flex-direction:column;gap:var(--sp-3)}
     .config label,.scan-label,.of-sel{display:flex;flex-direction:column;gap:var(--sp-1);font-size:var(--text-caption);color:var(--text-subtle)}
@@ -491,12 +553,28 @@ export class EstacionComponent implements OnInit, OnDestroy {
   selEstacion = '';
   selOperario?: number;
   selMaquina?: number;
+  selStickerAuto = false;
   codigo = '';
   @ViewChild('scan') private scanInput?: ElementRef<HTMLInputElement>;
 
   estacionActual = computed(() => this.estaciones().find((e) => e.codigo === this.config()?.estacion));
   /** En PT el botón de calidad es la inspección: "no aprobó" en vez de "algo pasó". */
   esPT = computed(() => this.estacionActual()?.celula === 'PT');
+  /** PT con la casilla prendida: cada par que termina saca su sticker solo. */
+  stickerAuto = computed(() => this.esPT() && !!this.config()?.stickerAuto);
+  selEsPT = () => this.estaciones().find((e) => e.codigo === this.selEstacion)?.celula === 'PT';
+
+  /**
+   * Stickers que no salieron solos: pistolazos guardados sin señal en PT (el par
+   * termina cuando se sincronice) o impresiones que fallaron. Quedan como botón.
+   */
+  stickersPendientes = signal<string[]>(recuperarPendientes());
+  /** Pares que ya mandaron su sticker solo en esta pantalla: nunca dos veces el mismo. */
+  private readonly impresosAuto = new Set<string>();
+  /** Impresiones automáticas fallidas seguidas: pasado el tope, ya no se bajan PDF solos. */
+  private fallosSeguidos = 0;
+  /** Inyectable en los tests: la impresión real abre iframes y la descarga baja archivos. */
+  stickers = { imprimir: printBoxLabel, bajar: descargarStickerCaja };
   /** La primera estación activa es donde nacen los pares: ahí no se escanea, se imprime. */
   esNacimiento = computed(() => {
     const c = this.config();
@@ -562,6 +640,7 @@ export class EstacionComponent implements OnInit, OnDestroy {
     this.selEstacion = c?.estacion ?? this.activas()[0]?.codigo ?? '';
     this.selOperario = c?.operarioId;
     this.selMaquina = c?.maquinaId;
+    this.selStickerAuto = !!c?.stickerAuto;
     this.configurando.set(true);
     void this.cerrarCamara();
     this.onEstacion();
@@ -589,7 +668,10 @@ export class EstacionComponent implements OnInit, OnDestroy {
 
   guardar(): void {
     if (!this.selEstacion || this.selOperario == null) return;
-    const c: ConfigEstacion = { estacion: this.selEstacion, operarioId: this.selOperario, maquinaId: this.selMaquina };
+    const c: ConfigEstacion = {
+      estacion: this.selEstacion, operarioId: this.selOperario, maquinaId: this.selMaquina,
+      ...(this.selEsPT() && this.selStickerAuto ? { stickerAuto: true } : {}),
+    };
     this.config.set(c);
     guardarConfig(c);
     this.configurando.set(false);
@@ -822,6 +904,9 @@ export class EstacionComponent implements OnInit, OnDestroy {
     if (r.tipo === 'servidor') {
       this.hoy.set(r.resultado.avance.hoy);
       this.resultado.set(this.resumen(r.resultado));
+      const a = r.resultado.avance;
+      // Solo lo que el servidor acaba de terminar: ni un reintento idempotente ni lo encolado.
+      if (this.stickerAuto() && a.terminado && !a.repetido) this.imprimirStickerAuto(r.resultado.codigo);
       // Nació una impresa por adelantado: los números de la OF cambiaron.
       if (r.resultado.avance.nacio && this.of()) this.cargarOf();
       return;
@@ -832,6 +917,8 @@ export class EstacionComponent implements OnInit, OnDestroy {
     }
     // Aceptado en la tablet: el contador sube ya; el servidor lo corrige al sincronizar.
     this.hoy.update((h) => h + 1);
+    // En PT ese par termina al sincronizar: su sticker no sale solo, queda el botón.
+    if (this.stickerAuto()) this.agregarPendiente(cod);
     const n = r.pendientes;
     const cuantos = `${n} ${n === 1 ? 'pendiente' : 'pendientes'}`;
     this.resultado.set({
@@ -850,6 +937,7 @@ export class EstacionComponent implements OnInit, OnDestroy {
     });
     this.cola.rechazo$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((r) => {
       if (r.estacion === this.config()?.estacion) this.hoy.update((h) => Math.max(0, h - 1));
+      this.quitarPendiente(r.codigo);
       sonar('error');
       this.resultado.set({ ok: false, titulo: `${r.codigo} no quedó al sincronizar`, detalle: r.motivo });
     });
@@ -965,11 +1053,102 @@ export class EstacionComponent implements OnInit, OnDestroy {
     this.resultado.update((r) => (r ? { ...r, errorImpresion: motivo } : { ok: false, titulo: 'La etiqueta no salió', detalle: motivo }));
   }
 
-  imprimirSticker(codigo: string): void {
+  /** Botón "Imprimir sticker de la caja": a la impresora; si falla, baja el PDF. */
+  imprimirSticker(codigo: string): Promise<void> {
+    return new Promise((fin) => {
+      this.api.par(codigo).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => fin())).subscribe({
+        next: (p) => {
+          this.stickers.imprimir(datosCajaDePar(p))
+            .then((r) => {
+              // Salió por la impresora o en PDF: ya no está pendiente.
+              this.quitarPendiente(codigo);
+              if (r.via !== 'impresora') this.avisoSticker(codigo, `Se bajó el PDF para imprimirlo a mano. ${r.motivo}`);
+            })
+            .catch((e) => this.falloImpresion(e))
+            .finally(() => this.enfocarScan());
+        },
+        error: () => this.resultado.set({ ok: false, titulo: 'No se pudo armar el sticker', detalle: codigo }),
+      });
+    });
+  }
+
+  /** "bajar PDF": el respaldo de siempre, por si la impresora no está. */
+  bajarSticker(codigo: string): void {
     this.api.par(codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (p) => descargarStickerCaja(datosCajaDePar(p)).catch((e) => this.falloImpresion(e)),
+      next: (p) => this.stickers.bajar(datosCajaDePar(p)).catch((e) => this.falloImpresion(e)),
       error: () => this.resultado.set({ ok: false, titulo: 'No se pudo armar el sticker', detalle: codigo }),
     });
+  }
+
+  /** Imprime los pendientes de a uno (la térmica los saca en orden). */
+  async imprimirPendientes(): Promise<void> {
+    for (const cod of [...this.stickersPendientes()]) await this.imprimirSticker(cod);
+  }
+
+  /**
+   * El sticker sale solo tras el pistolazo. Los datos de la caja (cliente, color)
+   * no vienen en la respuesta del avance: se piden con el par, igual que el botón,
+   * pero DESPUÉS de mostrar el resultado, así que la pistola no espera.
+   * Mientras tanto el par queda "en vuelo" en la tablet: si la pantalla se cierra
+   * a mitad de camino, al volver aparece en pendientes. Si la impresora falla,
+   * baja el PDF (y cuenta como impreso, igual que el botón); después de
+   * MAX_DESCARGAS_SEGUIDAS fallos seguidos ya no baja más: va a pendientes.
+   */
+  private imprimirStickerAuto(codigo: string): void {
+    if (this.impresosAuto.has(codigo)) return;
+    this.impresosAuto.add(codigo);
+    // Una jornada son ~1.200 pares: se recuerdan los últimos 5.000.
+    if (this.impresosAuto.size > 5000) this.impresosAuto.delete(this.impresosAuto.values().next().value!);
+    this.marcarEnVuelo(codigo, true);
+    const fallo = (motivo: string) => {
+      this.agregarPendiente(codigo);
+      this.avisoSticker(codigo, motivo);
+    };
+    this.api.par(codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (p) => {
+        this.stickers.imprimir(datosCajaDePar(p), { bajarSiFalla: this.fallosSeguidos < MAX_DESCARGAS_SEGUIDAS })
+          .then((r) => {
+            if (r.via === 'impresora') {
+              this.fallosSeguidos = 0;
+              return;
+            }
+            this.fallosSeguidos++;
+            if (r.via === 'descarga') this.avisoSticker(codigo, `Se bajó el PDF para imprimirlo a mano. ${r.motivo}`);
+            else fallo('La impresora no respondió: imprime desde la lista de pendientes.');
+          })
+          .catch((e) => fallo(motivoFalloEtiqueta(e)))
+          .finally(() => {
+            this.marcarEnVuelo(codigo, false);
+            this.enfocarScan();
+          });
+      },
+      error: () => {
+        this.marcarEnVuelo(codigo, false);
+        fallo('No se pudieron traer los datos del par: queda el botón para imprimirlo.');
+      },
+    });
+  }
+
+  /** El aviso va en el resultado SOLO si sigue en pantalla el de ese par; si no, basta la lista. */
+  private avisoSticker(codigo: string, motivo: string): void {
+    this.resultado.update((r) => (r?.sticker === codigo ? { ...r, errorImpresion: motivo } : r));
+  }
+
+  // Siempre el código normalizado (el que devuelve el servidor o el que guardó la cola).
+  // Se guarda a mano, no con un effect: también tiene que quedar si la pantalla ya se cerró.
+  private agregarPendiente(codigo: string): void {
+    this.stickersPendientes.update((l) => (l.includes(codigo) ? l : [...l, codigo]));
+    guardarLista(CLAVE_STICKERS_PENDIENTES, this.stickersPendientes());
+  }
+
+  private quitarPendiente(codigo: string): void {
+    this.stickersPendientes.update((l) => (l.includes(codigo) ? l.filter((c) => c !== codigo) : l));
+    guardarLista(CLAVE_STICKERS_PENDIENTES, this.stickersPendientes());
+  }
+
+  private marcarEnVuelo(codigo: string, enVuelo: boolean): void {
+    const l = leerLista(CLAVE_STICKERS_EN_VUELO).filter((c) => c !== codigo);
+    guardarLista(CLAVE_STICKERS_EN_VUELO, enVuelo ? [...l, codigo] : l);
   }
 
   /** La reposición nace en Preparación, pero la etiqueta se imprime desde donde se dio la baja. */
