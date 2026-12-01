@@ -4,9 +4,13 @@ import { ClienteFormComponent } from './cliente-form.component';
 import { ClientesApi } from '../../core/api/clientes.api';
 
 describe('ClienteFormComponent', () => {
-  let apiMock: { crear: jasmine.Spy };
+  let apiMock: { crear: jasmine.Spy; actualizar: jasmine.Spy; listarSedes: jasmine.Spy };
   function setup() {
-    apiMock = { crear: jasmine.createSpy('crear') };
+    apiMock = {
+      crear: jasmine.createSpy('crear'),
+      actualizar: jasmine.createSpy('actualizar'),
+      listarSedes: jasmine.createSpy('listarSedes').and.returnValue(of([])),
+    };
     TestBed.configureTestingModule({
       imports: [ClienteFormComponent],
       providers: [{ provide: ClientesApi, useValue: apiMock }],
@@ -46,5 +50,38 @@ describe('ClienteFormComponent', () => {
     cmp.guardar();
     expect(cmp.error()).toBe('NIT duplicado');
     expect(cmp.loading()).toBe(false);
+  });
+
+  it('tiene los campos Teléfono, Teléfono 2 y Teléfono 3', () => {
+    const fixture = setup();
+    fixture.detectChanges();
+    const labels = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('label.label')).map((l) => l.textContent?.trim());
+    expect(labels).toEqual(jasmine.arrayContaining(['Teléfono', 'Teléfono 2', 'Teléfono 3']));
+  });
+
+  it('crea con los 3 teléfonos (los vacíos no viajan)', () => {
+    const fixture = setup();
+    const cmp = fixture.componentInstance;
+    apiMock.crear.and.returnValue(of({ id: 1 }));
+    cmp.nit = '900'; cmp.nombre = 'ACME'; cmp.telefono = ' 3001 '; cmp.telefono2 = ''; cmp.telefono3 = '6082';
+    cmp.guardar();
+    const dto = apiMock.crear.calls.mostRecent().args[0];
+    expect(dto).toEqual(jasmine.objectContaining({ telefono: '3001', telefono3: '6082' }));
+    expect(dto.telefono2).toBeUndefined();
+  });
+
+  it('al editar carga los 3 teléfonos y manda vacío para borrar uno', () => {
+    const fixture = setup();
+    fixture.componentRef.setInput('editar', {
+      id: 4, nit: '900', nombre: 'ACME', telefono: '3001', telefono2: '3002', telefono3: '6082',
+      tipoCredito: 'CONTADO', estadoCartera: 'AL_DIA', activo: true,
+    });
+    fixture.detectChanges();
+    const cmp = fixture.componentInstance;
+    expect([cmp.telefono, cmp.telefono2, cmp.telefono3]).toEqual(['3001', '3002', '6082']);
+    apiMock.actualizar.and.returnValue(of({ id: 4 }));
+    cmp.telefono2 = '';
+    cmp.guardar();
+    expect(apiMock.actualizar).toHaveBeenCalledWith(4, jasmine.objectContaining({ telefono: '3001', telefono2: '', telefono3: '6082' }));
   });
 });

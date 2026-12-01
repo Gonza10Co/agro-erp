@@ -7,6 +7,19 @@
 > Última actualización: **2026-10-05** · Stack: Angular 19 + signals · NestJS + Prisma · PostgreSQL
 > Deploy: front → Vercel · back → Railway (ver memoria `urls-produccion`).
 >
+> **🗂️ PESTAÑAS DE ESTADO EN LAS OC + 3 TELÉFONOS POR CLIENTE (2026-12-01), en `feat/oc-tabs-phones`,
+> sin desplegar.** Pedido de David (gerente). Lista de OC: pestañas Borrador · Confirmadas · En
+> producción · Cerradas · Anuladas · Todas, con conteo que respeta los demás filtros (cliente,
+> marca, referencia, línea, fechas, demoradas, despacho parcial). Reemplazan el desplegable
+> "Estado" (se quitó): la pestaña es `filters.status` y vive en la URL (`?status=`); "Todas" es la
+> de por defecto (lo que se veía sin filtro). El chip "Estado: …" se mantiene (va al encabezado del
+> PDF y su X vuelve a Todas); Excel y PDF siguen llevando solo lo visible. En celular las pestañas
+> hacen scroll horizontal y los botones del encabezado bajan de renglón. Clientes: `telefono2` y
+> `telefono3` opcionales (migración `20261201120000_cliente_telefonos`, solo `ADD COLUMN` nullable),
+> en DTOs, formulario ("Teléfono", "Teléfono 2", "Teléfono 3"; al editar, vacío borra el número),
+> nueva columna "Teléfono" en la lista y en los PDF de proforma y factura unidos con " · "
+> (`shared/format/phones.ts`). El import de sedes no cambia (el teléfono de allá es de la sede).
+>
 > **👁️ ROL CONSULTA, SOLO LECTURA (2026-11-28), en `feat/read-only-role`, sin desplegar.** Para un
 > asesor externo (y luego "consulta de inventario"). Backend: rol acotado en `acceso-por-rol.ts`,
 > pasa `/auth` y cualquier `GET` menos `/usuarios`; de los POST solo los que no escriben

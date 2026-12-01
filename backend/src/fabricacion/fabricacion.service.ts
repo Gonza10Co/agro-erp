@@ -1267,7 +1267,7 @@ export class FabricacionService {
         of: {
           select: {
             consecutivo: true,
-            op: { select: { oc: { select: { cliente: { select: { nombre: true } } } } } },
+            op: { select: { oc: { select: { paraStock: true, cliente: { select: { nombre: true, nit: true } } } } } },
           },
         },
         talla: { select: { valor: true } },

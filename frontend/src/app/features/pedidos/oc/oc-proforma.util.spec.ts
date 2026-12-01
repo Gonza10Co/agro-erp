@@ -88,4 +88,9 @@ describe('armarProforma', () => {
     expect(p.entrega).toBe('CALLE 16 #8-41, Pereira');
     expect(p.emisor).toBe(emisor);
   });
+
+  it('con varios teléfonos los une con " · "', () => {
+    const conTres = { ...oc, cliente: { ...oc.cliente!, telefono2: '3009998877', telefono3: '6082771100' } } as typeof oc;
+    expect(armarProforma(conTres, emisor, ahora).clienteTel).toBe('3174421834 · 3009998877 · 6082771100');
+  });
 });

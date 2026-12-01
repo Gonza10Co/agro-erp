@@ -177,6 +177,47 @@ describe('OcListComponent', () => {
       expect(fixture.componentInstance.soloVisibles(d)).toBe(d);
     });
 
+    describe('pestañas de estado', () => {
+      const tabs = (f: any) => Array.from((f.nativeElement as HTMLElement).querySelectorAll('[role="tab"]')) as HTMLButtonElement[];
+
+      it('sin ?status abre en "Todas" con los conteos, y ya no hay desplegable de Estado', () => {
+        const fixture = setup([A, B]);
+        fixture.detectChanges();
+        const t = tabs(fixture);
+        expect(t.map((b) => b.textContent!.replace(/\s+/g, ' ').trim())).toEqual(
+          ['Borrador1', 'Confirmadas1', 'En producción0', 'Cerradas0', 'Anuladas0', 'Todas2']);
+        expect(t.find((b) => b.getAttribute('aria-selected') === 'true')?.textContent).toContain('Todas');
+        const etiquetas = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.f-field > span')).map((e) => e.textContent);
+        expect(etiquetas).not.toContain('Estado');
+      });
+
+      it('la pestaña filtra, escribe ?status y se combina con los demás filtros (los conteos también)', () => {
+        const fixture = setup([A, B], { brand: '3' });
+        fixture.detectChanges();
+        const nav = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+        const cmp = fixture.componentInstance;
+        expect(cmp.counts()).toEqual(jasmine.objectContaining({ BORRADOR: 1, CONFIRMADA: 0, ALL: 1 }));
+        tabs(fixture)[1].click(); // Confirmadas
+        fixture.detectChanges();
+        expect(cmp.filters().status).toBe('CONFIRMADA');
+        expect(cmp.ocsVista()).toEqual([]);
+        expect(nav.calls.mostRecent().args[1]?.queryParams).toEqual(jasmine.objectContaining({ status: 'CONFIRMADA', brand: '3' }));
+        tabs(fixture)[5].click(); // Todas
+        expect(cmp.filters().status).toBeNull();
+        expect(cmp.ocsVista().map((o) => o.id)).toEqual([2]);
+      });
+
+      it('abre en la pestaña de la URL y el Excel lleva solo esa pestaña', () => {
+        const fixture = setup([A, B], { status: 'BORRADOR' });
+        fixture.detectChanges();
+        expect(tabs(fixture)[0].getAttribute('aria-selected')).toBe('true');
+        const d: any = { pedidos: [{ consecutivo: 1 }, { consecutivo: 2 }], tallas: [{ consecutivo: 1 }, { consecutivo: 2 }] };
+        const r = fixture.componentInstance.soloVisibles(d);
+        expect(r.pedidos.map((p) => p.consecutivo)).toEqual([2]);
+        expect(r.tallas.map((t) => t.consecutivo)).toEqual([2]);
+      });
+    });
+
     it('trae el botón Imprimir pedidos', () => {
       const fixture = setup([A, B]);
       fixture.detectChanges();

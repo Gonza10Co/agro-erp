@@ -24,7 +24,15 @@ import { SedesClienteComponent } from './sedes-cliente.component';
       </div>
       <div class="field">
         <label class="label" for="telefono">Teléfono</label>
-        <input class="input" id="telefono" name="telefono" [(ngModel)]="telefono" autocomplete="off" />
+        <input class="input" id="telefono" name="telefono" type="tel" inputmode="tel" [(ngModel)]="telefono" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label class="label" for="telefono2">Teléfono 2</label>
+        <input class="input" id="telefono2" name="telefono2" type="tel" inputmode="tel" [(ngModel)]="telefono2" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label class="label" for="telefono3">Teléfono 3</label>
+        <input class="input" id="telefono3" name="telefono3" type="tel" inputmode="tel" [(ngModel)]="telefono3" autocomplete="off" />
       </div>
       <div class="field">
         <label class="label" for="direccion">Dirección fiscal</label>
@@ -72,6 +80,8 @@ export class ClienteFormComponent {
   nombre = '';
   ciudad = '';
   telefono = '';
+  telefono2 = '';
+  telefono3 = '';
   direccion = '';
   tipoCredito: TipoCredito = 'CONTADO';
   cupo?: number;
@@ -86,6 +96,8 @@ export class ClienteFormComponent {
         this.nombre = c.nombre;
         this.ciudad = c.ciudad ?? '';
         this.telefono = c.telefono ?? '';
+        this.telefono2 = c.telefono2 ?? '';
+        this.telefono3 = c.telefono3 ?? '';
         this.direccion = c.direccion ?? '';
         this.tipoCredito = c.tipoCredito;
         this.cupo = c.cupo != null ? Number(c.cupo) : undefined;
@@ -107,6 +119,8 @@ export class ClienteFormComponent {
       nombre: this.nombre.trim(),
       ciudad: this.ciudad.trim() || undefined,
       telefono: this.telefono.trim() || undefined,
+      telefono2: this.telefono2.trim() || undefined,
+      telefono3: this.telefono3.trim() || undefined,
       direccion: this.direccion.trim() || undefined,
       tipoCredito: this.tipoCredito,
       cupo: this.cupo,
@@ -115,7 +129,10 @@ export class ClienteFormComponent {
       ? this.api.actualizar(editando.id, {
           nombre: dto.nombre,
           ciudad: dto.ciudad,
-          telefono: dto.telefono,
+          // En la edición el vacío viaja como '' para que el backend borre el número.
+          telefono: this.telefono.trim(),
+          telefono2: this.telefono2.trim(),
+          telefono3: this.telefono3.trim(),
           direccion: dto.direccion,
           tipoCredito: dto.tipoCredito,
           cupo: dto.cupo,

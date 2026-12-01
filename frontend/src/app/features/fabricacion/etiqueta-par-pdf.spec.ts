@@ -2,7 +2,7 @@ import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import {
   motivoFalloEtiqueta, nombrePdfLenguas, pdfEtiquetasLengua, ETIQUETA_LENGUA, toDataURLDe,
   printPdfBlob, printBoxLabel, iframesImpresionVivos, ESPERA_CARGA_IMPRESION_MS, RESPIRO_VISOR_MS,
-  VIDA_IFRAME_MS, MAX_IFRAMES_IMPRESION,
+  VIDA_IFRAME_MS, MAX_IFRAMES_IMPRESION, datosCajaDePar, esDeLaFabrica,
 } from './etiqueta-par-pdf';
 import { ParNacido } from '../../core/api/models/fabricacion.models';
 
@@ -191,5 +191,27 @@ describe('imprimir el sticker de la caja sin bajarlo', () => {
     const r = await printBoxLabel(caja, { imprimir, bajar });
     expect(r).toEqual({ via: 'descarga', motivo: 'No se pudo mandar a la impresora (sin impresora).' });
     expect(bajar).toHaveBeenCalledWith(jasmine.anything(), 'caja-OF7-0001.pdf');
+  });
+});
+
+describe('sticker de la caja sin el nombre de la fábrica', () => {
+  const par = (oc: any): any => ({
+    codigo: 'OF1-0001', calidad: 'PRIMERA', talla: { valor: 41 },
+    productoConfigurado: { nombreComercial: 'ALPACA', referencia: { codigo: '102' }, marca: { nombre: 'AGRO' }, opciones: [] },
+    of: { consecutivo: 1, op: { oc } },
+  });
+
+  it('un pedido de distribuidor conserva su nombre', () => {
+    expect(datosCajaDePar(par({ paraStock: false, cliente: { nombre: 'CALZATODO SA', nit: '800123456' } })).cliente).toBe('CALZATODO SA');
+  });
+
+  it('un pedido a nombre de la fábrica sale sin cliente (también con dígito de verificación)', () => {
+    expect(datosCajaDePar(par({ paraStock: false, cliente: { nombre: 'BOTAS AGROINDUSTRIAL SAS', nit: '900735112' } })).cliente).toBe('');
+    expect(datosCajaDePar(par({ paraStock: false, cliente: { nombre: 'BOTAS AGROINDUSTRIAL SAS', nit: '900.735.112-4' } })).cliente).toBe('');
+    expect(esDeLaFabrica(par({ paraStock: false, cliente: { nombre: 'X', nit: '900735112' } }))).toBeTrue();
+  });
+
+  it('un pedido para stock sale sin cliente', () => {
+    expect(datosCajaDePar(par({ paraStock: true, cliente: { nombre: 'OTRO', nit: '1' } })).cliente).toBe('');
   });
 });
