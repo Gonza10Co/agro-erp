@@ -10,7 +10,8 @@ import { ParNacido, ParDetalle } from '../../core/api/models/fabricacion.models'
  *    reducida): nace con el par en Preparación. Solo QR
  *    (Mauricio: "de aquí en adelante solo QR, por facilidad"), talla grande para
  *    que se lea a un metro, código y referencia/marca.
- *  - Sticker de la CAJA (60×40 mm): sale al terminar el par en PT. Reemplaza los
+ *  - Sticker de la CAJA (60×30 mm; era 60×40 y el proveedor de rollos no lo maneja,
+ *    Valen, 2026-11-25): sale al terminar el par en PT. Reemplaza los
  *    sellos de talla/referencia/color y lleva la fecha de empaque (trazabilidad).
  *
  * jsPDF y qrcode se importan dinámicamente: solo se descargan al primer uso.
@@ -19,7 +20,7 @@ import { ParNacido, ParDetalle } from '../../core/api/models/fabricacion.models'
 const TINTA: [number, number, number] = [20, 20, 20];
 
 export const ETIQUETA_LENGUA = { ancho: 30, alto: 20 } as const;
-export const STICKER_CAJA = { ancho: 60, alto: 40 } as const;
+export const STICKER_CAJA = { ancho: 60, alto: 30 } as const;
 
 async function libs() {
   const [{ jsPDF }, qr] = await Promise.all([import('jspdf'), import('qrcode')]);
@@ -185,48 +186,52 @@ export function datosCajaDePar(p: ParDetalle, fecha = new Date()): DatosCaja {
  * la TALLA y el COLOR, y el nombre del cliente es lo que le dice a quién despachar.
  */
 export async function descargarStickerCaja(d: DatosCaja): Promise<void> {
+  (await boxLabelPdf(d)).save(`caja-${d.codigo}.pdf`);
+}
+
+/** El PDF del sticker de la caja, sin bajarlo. */
+export async function boxLabelPdf(d: DatosCaja) {
   const { jsPDF, toDataURL } = await libs();
   const { ancho, alto } = STICKER_CAJA;
   const doc = new jsPDF({ unit: 'mm', format: [ancho, alto], orientation: 'landscape' });
   const qr = await toDataURL(d.codigo, { margin: 0, width: 300, errorCorrectionLevel: 'M' });
-  const centroDatos = 40; // a la derecha del QR
 
-  doc.addImage(qr, 'PNG', 2.5, 3, 19, 19);
+  /** Texto centrado en una línea: se achica hasta caber y, si ni así, se corta. */
+  const line = (text: string, x: number, y: number, maxWidth: number, size: number, min: number): void => {
+    let s = size;
+    doc.setFontSize(s);
+    while (s > min && doc.getTextWidth(text) > maxWidth) doc.setFontSize((s -= 0.5));
+    let out = text;
+    while (out.length > 1 && doc.getTextWidth(out) > maxWidth) out = out.slice(0, -1).trimEnd();
+    doc.text(out, x, y, { align: 'center' });
+  };
+
+  doc.addImage(qr, 'PNG', 2.5, 2.5, 17, 17);
   doc.setTextColor(...TINTA);
 
-  // Talla y color, lo que se lee a un metro en la estantería.
+  // A la derecha del QR (x 22 a 58): talla y color, lo que se lee a un metro.
+  const sizeX = d.color ? 30.5 : 40;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(30);
-  doc.text(d.talla, centroDatos, 14, { align: 'center' });
+  line(d.talla, sizeX, 10.2, 16, 26, 14);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5.5);
-  doc.text('TALLA', centroDatos, 17.5, { align: 'center' });
-
+  line('TALLA', sizeX, 12.8, 16, 5.5, 5.5);
   if (d.color) {
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.splitTextToSize(d.color.toUpperCase(), 34).slice(0, 1)
-      .forEach((linea: string) => doc.text(linea, centroDatos, 22.5, { align: 'center' }));
+    line(d.color.toUpperCase(), 48.5, 8.6, 18.5, 11, 6);
   }
-
-  // Referencia, producto y marca, a lo ancho del sticker.
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.splitTextToSize([d.referencia, d.producto].filter(Boolean).join(' · '), 56).slice(0, 1)
-    .forEach((linea: string) => doc.text(linea, ancho / 2, 27.5, { align: 'center' }));
+  line([d.referencia, d.producto].filter(Boolean).join(' · '), 40, 16.6, 35.5, 8, 5.5);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  if (d.marca) doc.text(d.marca, ancho / 2, 30.8, { align: 'center' });
+  if (d.marca) line(d.marca, 40, 19.4, 35.5, 6.5, 5);
 
   // Una SEGUNDA lleva la marca donde iría el cliente: es lo que el almacenista
   // tiene que ver antes de ponerla en la estantería de primeras.
   if (d.calidad === 'SEGUNDA') {
     doc.setFillColor(...TINTA);
-    doc.rect(4, 32.4, ancho - 8, 4.4, 'F');
+    doc.rect(4, 21, ancho - 8, 4.2, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.text('SEGUNDA', ancho / 2, 35.6, { align: 'center' });
+    line('SEGUNDA', ancho / 2, 24.1, ancho - 10, 8.5, 8.5);
     doc.setTextColor(...TINTA);
   }
 
@@ -234,18 +239,16 @@ export async function descargarStickerCaja(d: DatosCaja): Promise<void> {
   if (d.cliente) {
     doc.setDrawColor(170, 170, 170);
     doc.setLineWidth(0.2);
-    doc.line(4, 32.6, ancho - 4, 32.6);
+    doc.line(4, 21, ancho - 4, 21);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.splitTextToSize(d.cliente, 54).slice(0, 1)
-      .forEach((linea: string) => doc.text(linea, ancho / 2, 35.6, { align: 'center' }));
+    line(d.cliente, ancho / 2, 24.3, 54, 8, 5.5);
   }
 
-  doc.setFont('courier', 'normal');
-  doc.setFontSize(6);
   const f = d.fecha;
   const fecha = `${String(f.getDate()).padStart(2, '0')}/${String(f.getMonth() + 1).padStart(2, '0')}/${f.getFullYear()}`;
-  doc.text(`${d.codigo}  ·  empacado ${fecha}`, ancho / 2, 38.5, { align: 'center' });
-
-  doc.save(`caja-${d.codigo}.pdf`);
+  // Todo en Arial (Helvetica) y en negrilla: en la térmica, la letra delgada de 6 pt
+  // salía borrosa (Valen, 28-nov y 1-dic). La fecha se queda visible (Mauricio, 30-nov).
+  doc.setFont('helvetica', 'bold');
+  line(`${d.codigo}  ·  empacado ${fecha}`, ancho / 2, 27.9, 55, 7, 5.5);
+  return doc;
 }
