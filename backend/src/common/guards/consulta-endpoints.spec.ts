@@ -79,6 +79,8 @@ describe('CONSULTA contra los controladores reales', () => {
       .map((e) => `${e.metodo} ${e.ruta}`)
       .sort();
     expect(abiertas).toEqual([
+      // Cambiar la clave propia (exige la actual): no toca datos del negocio.
+      'POST /auth/change-password',
       'POST /auth/login',
       'POST /auth/refresh',
       'POST /inventario/material/ajuste/previsualizar',

@@ -25,6 +25,16 @@ describe('AuthService', () => {
     expect(service.isAuthenticated()).toBe(true);
   });
 
+  it('guarda los tokens nuevos tras cambiar la contraseña', () => {
+    service.changePassword('vieja1234', 'nueva1234').subscribe();
+    const req = httpMock.expectOne('http://localhost:3001/auth/change-password');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ currentPassword: 'vieja1234', newPassword: 'nueva1234' });
+    req.flush({ accessToken: 'AT2', refreshToken: 'RT2' });
+    expect(service.accessToken).toBe('AT2');
+    expect(localStorage.getItem('refreshToken')).toBe('RT2');
+  });
+
   it('limpia los tokens en logout', () => {
     localStorage.setItem('accessToken', 'AT');
     service.logout();
