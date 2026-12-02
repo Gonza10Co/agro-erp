@@ -892,6 +892,8 @@ export class EstacionComponent implements OnInit, OnDestroy {
           detalle: !encolable && esFalloDeRed(e)
             ? 'Sin señal: reportar una segunda o una baja necesita internet. Espera la señal y vuelve a escanear.'
             : this.msgError(e, 'No se pudo registrar el pistolazo'),
+          // En PT un par repetido ya está terminado: el sticker de la caja se puede sacar de nuevo.
+          sticker: repetido && this.esPT() ? cod : undefined,
         });
         this.reanudarCamaraConGracia();
         this.enfocarScan();
