@@ -65,6 +65,18 @@ export class AuthService {
     );
   }
 
+  /** Cambia la contraseña propia; el backend devuelve tokens nuevos (las demás sesiones mueren). */
+  changePassword(currentPassword: string, newPassword: string): Observable<Tokens> {
+    return this.http
+      .post<Tokens>(`${this.apiUrl}/auth/change-password`, { currentPassword, newPassword })
+      .pipe(
+        tap((tokens) => {
+          localStorage.setItem('accessToken', tokens.accessToken);
+          localStorage.setItem('refreshToken', tokens.refreshToken);
+        }),
+      );
+  }
+
   /** Renovación en vuelo: si varios pistolazos rebotan a la vez, todos esperan la misma. */
   private renovando: Observable<string> | null = null;
 

@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
@@ -7,6 +7,7 @@ import { UsersService } from '../users/users.service';
 import { HashingService } from '../common/hashing.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 
 /**
  * Margen en que un refresh token recién rotado se sigue aceptando: dos pestañas
@@ -39,6 +40,27 @@ export class AuthService {
     if (!valid) {
       throw new UnauthorizedException('Credenciales inválidas');
     }
+    return this.issueTokens(user.id, user.username, user.role.name);
+  }
+
+  /**
+   * Cada usuario cambia su propia contraseña. Las demás sesiones (otras
+   * tablets o pestañas) mueren con la vieja; quien la cambió sigue adentro
+   * porque recibe un par de tokens nuevo.
+   */
+  async changePassword(userId: number, dto: ChangePasswordDto): Promise<Tokens> {
+    const user = await this.users.findById(userId);
+    if (!user || !user.isActive) throw new UnauthorizedException('Sesión vencida');
+    const valid = await this.hashing.verify(user.passwordHash, dto.currentPassword);
+    if (!valid) throw new BadRequestException('La contraseña actual no es correcta');
+    if (dto.newPassword === dto.currentPassword) {
+      throw new BadRequestException('La contraseña nueva debe ser distinta de la actual');
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash: await this.hashing.hash(dto.newPassword) },
+    });
+    await this.prisma.refreshToken.deleteMany({ where: { userId } });
     return this.issueTokens(user.id, user.username, user.role.name);
   }
 

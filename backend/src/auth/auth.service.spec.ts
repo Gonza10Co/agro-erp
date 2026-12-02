@@ -140,3 +140,61 @@ describe('AuthService.refresh', () => {
     await expect(service.refresh('otro.refresh')).rejects.toBeInstanceOf(UnauthorizedException);
   });
 });
+
+describe('AuthService.changePassword', () => {
+  const user = {
+    id: 5,
+    username: 'valen',
+    passwordHash: 'HASH',
+    isActive: true,
+    role: { name: 'ADMIN' },
+  };
+  const usersService = { findById: jest.fn() } as any;
+  const hashing = { verify: jest.fn(), hash: jest.fn().mockResolvedValue('NUEVO') } as any;
+  const jwt = { signAsync: jest.fn().mockResolvedValue('signed.jwt.token') } as any;
+  const prisma = {
+    user: { update: jest.fn().mockResolvedValue({}) },
+    refreshToken: {
+      deleteMany: jest.fn().mockResolvedValue({}),
+      create: jest.fn().mockResolvedValue({}),
+    },
+  } as any;
+  const service = new AuthService(usersService, hashing, jwt, prisma);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    usersService.findById.mockResolvedValue(user);
+  });
+
+  it('cambia la clave, mata las demás sesiones y deja tokens nuevos', async () => {
+    hashing.verify.mockResolvedValue(true);
+    const r = await service.changePassword(5, { currentPassword: 'vieja123', newPassword: 'nueva1234' });
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 5 }, data: { passwordHash: 'NUEVO' } });
+    expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 5 } });
+    expect(r.accessToken).toBe('signed.jwt.token');
+  });
+
+  it('rechaza si la contraseña actual es incorrecta y no toca nada', async () => {
+    hashing.verify.mockResolvedValue(false);
+    await expect(
+      service.changePassword(5, { currentPassword: 'mala', newPassword: 'nueva1234' }),
+    ).rejects.toThrow('La contraseña actual no es correcta');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.refreshToken.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('rechaza una contraseña nueva igual a la actual', async () => {
+    hashing.verify.mockResolvedValue(true);
+    await expect(
+      service.changePassword(5, { currentPassword: 'igual1234', newPassword: 'igual1234' }),
+    ).rejects.toThrow('distinta');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('rechaza si el usuario ya no está activo', async () => {
+    usersService.findById.mockResolvedValue({ ...user, isActive: false });
+    await expect(
+      service.changePassword(5, { currentPassword: 'x', newPassword: 'nueva1234' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});

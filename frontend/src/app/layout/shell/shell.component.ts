@@ -4,6 +4,8 @@ import { RouterOutlet, RouterLink, RouterLinkActive, Router, NavigationEnd } fro
 import { filter } from 'rxjs';
 import { ThemeToggleComponent } from '../../shared/ui/theme-toggle/theme-toggle.component';
 import { AuthService } from '../../core/auth/auth.service';
+import { DrawerComponent } from '../../shared/ui/drawer/drawer.component';
+import { ChangePasswordComponent } from './change-password.component';
 import { Modulo, Seccion, canSeeCommercialReport, puedeVerModulo, puedeVerRuta, puedeVerSeccion, rutaInicial } from '../../core/auth/modulos';
 
 const SIDEBAR_KEY = 'agro-sidebar';
@@ -30,7 +32,7 @@ const GRUPO_POR_RUTA: [string, GrupoNav][] = [
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, ThemeToggleComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, ThemeToggleComponent, DrawerComponent, ChangePasswordComponent],
   host: { class: 'app-body', '[class.sb-collapsed]': 'collapsed()' },
   styles: [`:host{display:flex;min-height:100dvh}`],
   template: `
@@ -310,6 +312,9 @@ const GRUPO_POR_RUTA: [string, GrupoNav][] = [
         <div class="user-card">
           <span class="avatar">{{ iniciales }}</span>
           <span class="user-meta"><b>{{ usuario?.username ?? '—' }}</b><small>{{ rolLabel }}</small></span>
+          <button class="icon-btn" type="button" title="Cambiar mi contraseña" (click)="cambiandoClave.set(true)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3M16 7l3 3M14 9l2 2"/></svg>
+          </button>
           <button class="icon-btn" type="button" title="Salir" (click)="logout()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
           </button>
@@ -319,12 +324,18 @@ const GRUPO_POR_RUTA: [string, GrupoNav][] = [
     <main class="app-main">
       <router-outlet />
     </main>
+    <app-drawer [open]="cambiandoClave()" title="Cambiar mi contraseña" (closed)="cambiandoClave.set(false)">
+      @if (cambiandoClave()) {
+        <app-change-password (done)="cambiandoClave.set(false)" />
+      }
+    </app-drawer>
   `,
 })
 export class ShellComponent {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
 
+  readonly cambiandoClave = signal(false);
   readonly collapsed = signal(this.leerColapsada());
   readonly gruposAbiertos = signal<Set<GrupoNav>>(this.leerGrupos());
 
