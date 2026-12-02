@@ -703,6 +703,16 @@ describe('EstacionComponent: sticker de la caja al escanear', () => {
     ctx.http.verify();
   }));
 
+  it('PT: un par que ya estaba registrado deja el botón para sacar de nuevo el sticker de la caja', fakeAsync(() => {
+    const ctx = enPT(false);
+    ctx.comp.codigo = 'OF1-0003';
+    ctx.comp.escanear();
+    ctx.http.expectOne(`${BASE}/par/OF1-0003/avanzar`).flush({ motivo: 'REPETIDO', message: 'El par ya está terminado' }, { status: 409, statusText: 'Conflict' });
+    expect(ctx.comp.resultado()?.titulo).toContain('ya estaba registrado');
+    expect(ctx.comp.resultado()?.sticker).toBe('OF1-0003');
+    ctx.http.verify();
+  }));
+
   it('apagada: no imprime sola; el botón usa la impresora y "bajar PDF" baja', fakeAsync(() => {
     const ctx = enPT(false);
     pistolazo(ctx, 'OF1-0002');
