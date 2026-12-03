@@ -50,6 +50,7 @@ import { totalCurva } from '../../../shared/ui/talla-grid/curva.util';
           @if (clienteSel(); as cl) { <p class="cell-sub" style="margin-top:var(--sp-2)">Seleccionado: <b>{{ cl.nombre }}</b> · {{ cl.nit }}</p> }
           <div class="grid-2" style="display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-4);margin-top:var(--sp-4)">
             <div><label class="label">OC del cliente (opcional)</label><input class="input" [ngModel]="ocCliente()" (ngModelChange)="ocCliente.set($event)" /></div>
+            <div><label class="label">Vendedor (opcional)</label><input class="input" maxlength="80" [ngModel]="vendedor()" (ngModelChange)="vendedor.set($event)" /></div>
             <div><label class="label">Observaciones (opcional)</label><input class="input" [ngModel]="observaciones()" (ngModelChange)="observaciones.set($event)" /></div>
           </div>
           <!-- Con la fecha sugerida el campo pasa a Revisar: ahí ya están las tallas. -->
@@ -288,6 +289,7 @@ export class OcCrearComponent implements OnInit {
 
   clienteSel = signal<Cliente | null>(null);
   ocCliente = signal('');
+  vendedor = signal('');
   observaciones = signal('');
   /** Orden de mínimos: se fabrica para reponer la bodega. */
   paraStock = signal(false);
@@ -522,7 +524,7 @@ export class OcCrearComponent implements OnInit {
     const cl = this.clienteSel();
     if (!cl || this.enviando() || !this.pasoValido()) return;
     this.enviando.set(true); this.error.set('');
-    const dto = construirDto({ clienteId: cl.id, ocCliente: this.ocCliente(), observaciones: this.observaciones(), sedeEntregaId: this.sedeEntregaId(), direccionDespacho: this.direccionDespacho(), lineaId: this.lineaProdId(), paraStock: this.paraStock(), fechaEntrega: this.fechaEntrega(), fechaPedidoCliente: this.fechaPedidoCliente(), lineas: this.lineas() });
+    const dto = construirDto({ clienteId: cl.id, ocCliente: this.ocCliente(), vendedor: this.vendedor(), observaciones: this.observaciones(), sedeEntregaId: this.sedeEntregaId(), direccionDespacho: this.direccionDespacho(), lineaId: this.lineaProdId(), paraStock: this.paraStock(), fechaEntrega: this.fechaEntrega(), fechaPedidoCliente: this.fechaPedidoCliente(), lineas: this.lineas() });
     this.pedidosApi.crearOC(dto).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => { this.enviando.set(false); this.router.navigateByUrl('/pedidos/oc'); },
       error: (e) => { this.enviando.set(false); this.error.set(this.msg(e, 'No se pudo crear la OC')); },

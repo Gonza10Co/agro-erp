@@ -157,6 +157,35 @@ describe('OcService', () => {
     });
   });
 
+  describe('cambiarVendedor', () => {
+    it.each(['BORRADOR', 'CONFIRMADA', 'EN_PRODUCCION', 'CERRADA'])(
+      'guarda el vendedor sin espacios sobrantes en estado %s',
+      async (estado) => {
+        prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, estado });
+        prisma.ordenCompra.update.mockResolvedValue({ id: 9 });
+        await service.cambiarVendedor(9, '  Carlos Rojas  ');
+        expect(prisma.ordenCompra.update.mock.calls[0][0].data).toEqual({ vendedor: 'Carlos Rojas' });
+      },
+    );
+
+    it('vacío o null lo borra', async () => {
+      prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, estado: 'CONFIRMADA' });
+      for (const v of ['', '   ', null]) {
+        prisma.ordenCompra.update.mockClear();
+        await service.cambiarVendedor(9, v);
+        expect(prisma.ordenCompra.update.mock.calls[0][0].data).toEqual({ vendedor: null });
+      }
+    });
+
+    it('un pedido anulado o inexistente no se edita', async () => {
+      prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, estado: 'ANULADA' });
+      await expect(service.cambiarVendedor(9, 'Ana')).rejects.toBeInstanceOf(BadRequestException);
+      prisma.ordenCompra.findUnique.mockResolvedValue(null);
+      await expect(service.cambiarVendedor(9, 'Ana')).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.ordenCompra.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('cambiarFechaEntrega', () => {
     it('cambia la fecha en cualquier estado del pedido (también con OP)', async () => {
       prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, estado: 'EN_PRODUCCION' });

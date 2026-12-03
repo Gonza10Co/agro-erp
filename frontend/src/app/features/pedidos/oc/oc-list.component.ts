@@ -190,6 +190,7 @@ import { downloadOrdersPdf } from './oc-list-pdf';
                     </td>
                     <td>
                       {{ oc.cliente?.nombre }}
+                      @if (oc.vendedor) { <div class="cell-sub">Vendedor: {{ oc.vendedor }}</div> }
                       @if (oc.followUpNote) {
                         <div class="nota-linea" [title]="notaTitulo(oc)">{{ oc.followUpNote }}</div>
                       }

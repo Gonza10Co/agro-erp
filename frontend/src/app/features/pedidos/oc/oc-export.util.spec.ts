@@ -80,6 +80,17 @@ describe('oc-export.util', () => {
     expect(sin.filas[1].at(-1)).toBeNull();
   });
 
+  it('el vendedor va justo después de "OC cliente" en las dos hojas', () => {
+    expect(COLUMNAS_PEDIDOS.slice(0, 3)).toEqual(['Pedido', 'OC cliente', 'Vendedor']);
+    expect(COLUMNAS_TALLAS.slice(0, 3)).toEqual(['Pedido', 'OC cliente', 'Vendedor']);
+    const [p, t] = hojasPedidos({
+      pedidos: [{ ...pedido, vendedor: 'Carlos Rojas' }],
+      tallas: [{ ...talla, vendedor: 'Carlos Rojas' }],
+    });
+    expect(p.filas[1][2]).toBe('Carlos Rojas');
+    expect(t.filas[1][2]).toBe('Carlos Rojas');
+  });
+
   it('nombra el archivo con el día de Colombia', () => {
     expect(nombreArchivoPedidos(new Date('2026-11-20T03:00:00Z'))).toBe('pedidos 2026-11-19.xlsx');
   });

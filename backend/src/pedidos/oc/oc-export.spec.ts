@@ -126,6 +126,15 @@ describe('oc-export', () => {
     expect(pedidos[0].entregas).toBe(2);
   });
 
+  it('el vendedor sale en las dos hojas; sin vendedor, null', () => {
+    const con = aplanarPedidos([oc({ vendedor: 'Carlos Rojas' })]);
+    expect(con.pedidos[0].vendedor).toBe('Carlos Rojas');
+    expect(con.tallas.every((t) => t.vendedor === 'Carlos Rojas')).toBe(true);
+    const sin = aplanarPedidos([oc()]);
+    expect(sin.pedidos[0].vendedor).toBeNull();
+    expect(sin.tallas[0].vendedor).toBeNull();
+  });
+
   it('la novedad del pedido sale en las dos hojas; sin novedad, null', () => {
     const con = aplanarPedidos([oc({ followUpNote: 'Esperando suela de Bogotá' })]);
     expect(con.pedidos[0].novedad).toBe('Esperando suela de Bogotá');
