@@ -62,6 +62,7 @@ export class OcService {
           consecutivo,
           clienteId: dto.clienteId,
           ocCliente: dto.ocCliente,
+          vendedor: dto.vendedor?.trim() || null,
           observaciones: dto.observaciones,
           sedeEntregaId,
           direccionDespacho,
@@ -115,6 +116,8 @@ export class OcService {
         data: {
           clienteId: dto.clienteId,
           ocCliente: dto.ocCliente,
+          // undefined no lo toca; vacío lo borra.
+          vendedor: dto.vendedor === undefined ? undefined : dto.vendedor.trim() || null,
           observaciones: dto.observaciones,
           sedeEntregaId,
           direccionDespacho,
@@ -212,6 +215,20 @@ export class OcService {
     return this.prisma.ordenCompra.update({
       where: { id },
       data: { fechaEntrega: aFecha(fechaEntrega) ?? null },
+    });
+  }
+
+  /** El vendedor se escribe o corrige en cualquier estado, salvo anulado. */
+  async cambiarVendedor(id: number, vendedor: string | null | undefined) {
+    const oc = await this.prisma.ordenCompra.findUnique({ where: { id } });
+    if (!oc) throw new NotFoundException(`OC ${id} no existe`);
+    if (oc.estado === 'ANULADA') {
+      throw new BadRequestException('Un pedido anulado no se edita');
+    }
+    return this.prisma.ordenCompra.update({
+      where: { id },
+      data: { vendedor: vendedor?.trim() || null },
+      select: { id: true, vendedor: true },
     });
   }
 

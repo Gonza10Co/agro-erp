@@ -7,6 +7,7 @@ import { CrearOCLineaDto } from './crear-oc.dto';
 export class ActualizarOCDto {
   @Type(() => Number) @IsInt() clienteId!: number;
   @IsOptional() @IsString() ocCliente?: string;
+  @IsOptional() @IsString() @MaxLength(80) vendedor?: string;
   @IsOptional() @IsString() observaciones?: string;
   @IsOptional() @Type(() => Number) @IsInt() sedeEntregaId?: number;
   @IsOptional() @IsString() @MaxLength(240) direccionDespacho?: string;

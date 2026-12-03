@@ -516,6 +516,8 @@ model OrdenCompra {
   id                  Int          @id @default(autoincrement())
   consecutivo         Int          @unique
   ocCliente           String?
+  // Quién vendió el pedido (texto libre; David, 2026-12-03). Se edita en cualquier estado.
+  vendedor            String?      @db.VarChar(80)
   clienteId           Int
   cliente             Cliente      @relation(fields: [clienteId], references: [id])
   fecha               DateTime     @default(now())

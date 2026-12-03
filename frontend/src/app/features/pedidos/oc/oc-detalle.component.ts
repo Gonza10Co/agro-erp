@@ -54,6 +54,14 @@ interface LineaEdit {
             @if (!o.fechaEntrega) { <span class="cell-sub"> sin fecha: se estima a 15 días de confirmado</span> }
           }
         </span></div>
+        <div class="kv"><span class="k">Vendedor</span><span class="v">
+          @if (o.estado === 'ANULADA' || !puedeEditar) { {{ o.vendedor || '—' }} }
+          @else {
+            <input class="input vendedor" type="text" maxlength="80" style="max-width:260px" aria-label="Vendedor del pedido" placeholder="Quién lo vendió"
+                   [value]="o.vendedor ?? ''" [disabled]="guardandoVendedor()"
+                   (change)="guardarVendedor($any($event.target).value)" />
+          }
+        </span></div>
         <div class="kv"><span class="k">Entrega en</span><span class="v">{{ o.direccionDespacho || '—' }}</span></div>
         @if (o.observaciones) {
           <div class="kv"><span class="k">Observaciones</span><span class="v obs-oc">{{ o.observaciones }}</span></div>
@@ -438,6 +446,24 @@ export class OcDetalleComponent implements OnInit {
   }
 
   guardandoFecha = signal(false);
+  guardandoVendedor = signal(false);
+  guardarVendedor(valor: string): void {
+    const v = valor.trim();
+    this.guardandoVendedor.set(true);
+    this.api.cambiarVendedorOC(this.ocId(), v || null)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.guardandoVendedor.set(false);
+          const o = this.oc();
+          if (o) this.oc.set({ ...o, vendedor: v || null });
+          this.toast.exito(v ? 'Vendedor guardado' : 'Vendedor borrado');
+          this.changed.emit();
+        },
+        error: (e) => { this.guardandoVendedor.set(false); this.error.set(this.msg(e)); },
+      });
+  }
+
   guardarFechaEntrega(valor: string): void {
     this.guardandoFecha.set(true);
     this.api.cambiarFechaEntregaOC(this.ocId(), valor || null)

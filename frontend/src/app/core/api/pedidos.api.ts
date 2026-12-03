@@ -22,6 +22,8 @@ export class PedidosApi {
   cambiarFechaEntregaOC(id: number, fechaEntrega: string | null) { return this.http.patch<OrdenCompra>(`${this.oc}/${id}/fecha-entrega`, { fechaEntrega }); }
   /** El día en que el cliente puso el pedido (no futuro); null la borra. */
   cambiarFechaPedidoClienteOC(id: number, fechaPedidoCliente: string | null) { return this.http.patch<OrdenCompra>(`${this.oc}/${id}/fecha-pedido-cliente`, { fechaPedidoCliente }); }
+  /** El vendedor se escribe en cualquier estado (menos anulado); vacío lo borra. */
+  cambiarVendedorOC(id: number, vendedor: string | null) { return this.http.patch<Pick<OrdenCompra, 'id' | 'vendedor'>>(`${this.oc}/${id}/vendedor`, { vendedor }); }
   /** Novedad del pedido (por qué va demorado): se escribe en cualquier estado; vacía la borra. */
   setFollowUpNoteOC(id: number, note: string | null) {
     return this.http.patch<Pick<OrdenCompra, 'id' | 'followUpNote' | 'followUpNoteAt' | 'followUpNoteBy'>>(`${this.oc}/${id}/follow-up-note`, { note });

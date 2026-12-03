@@ -48,6 +48,8 @@ export interface OCParaExportar {
   observaciones: string | null;
   /** Novedad del pedido (seguimiento de gerencia). Opcional para no romper llamadores viejos. */
   followUpNote?: string | null;
+  /** Quién vendió el pedido. Opcional para no romper llamadores viejos. */
+  vendedor?: string | null;
   cliente: { nit: string | null; nombre: string };
   sedeEntrega: { nombre: string; ciudad: string } | null;
   linea: { nombre: string } | null;
@@ -58,6 +60,7 @@ export interface OCParaExportar {
 export interface FilaPedidoExport {
   consecutivo: number;
   ocCliente: string | null;
+  vendedor: string | null;
   cliente: string;
   nit: string | null;
   sede: string | null;
@@ -90,6 +93,7 @@ export interface FilaPedidoExport {
 export interface FilaPedidoTallaExport {
   consecutivo: number;
   ocCliente: string | null;
+  vendedor: string | null;
   cliente: string;
   nit: string | null;
   linea: string | null;
@@ -170,6 +174,7 @@ export function aplanarPedidos(ocs: OCParaExportar[]): PedidosExport {
     const comun = {
       consecutivo: oc.consecutivo,
       ocCliente: oc.ocCliente,
+      vendedor: oc.vendedor ?? null,
       cliente: oc.cliente.nombre,
       nit: oc.cliente.nit || null,
       linea: oc.linea?.nombre ?? null,

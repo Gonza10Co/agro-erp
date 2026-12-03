@@ -17,6 +17,7 @@ import { CrearOCDto } from './dto/crear-oc.dto';
 import { ActualizarOCDto } from './dto/actualizar-oc.dto';
 import { CambiarFechaEntregaDto } from './dto/cambiar-fecha-entrega.dto';
 import { CambiarFechaPedidoClienteDto } from './dto/cambiar-fecha-pedido-cliente.dto';
+import { CambiarVendedorDto } from './dto/cambiar-vendedor.dto';
 import { FollowUpNoteDto } from './dto/follow-up-note.dto';
 
 @UseGuards(JwtAuthGuard)
@@ -54,6 +55,13 @@ export class OcController {
     @Body() dto: CambiarFechaEntregaDto,
   ) {
     return this.oc.cambiarFechaEntrega(id, dto.fechaEntrega);
+  }
+  /** Vendedor del pedido (texto libre): se escribe en cualquier estado salvo anulado. */
+  @Patch(':id/vendedor') cambiarVendedor(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CambiarVendedorDto,
+  ) {
+    return this.oc.cambiarVendedor(id, dto.vendedor ?? null);
   }
   @Patch(':id/fecha-pedido-cliente') cambiarFechaPedidoCliente(
     @Param('id', ParseIntPipe) id: number,

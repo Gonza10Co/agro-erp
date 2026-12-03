@@ -58,6 +58,8 @@ export interface OrdenCompra {
   id: number;
   consecutivo: number;
   ocCliente?: string | null;
+  /** Quién vendió el pedido (texto libre). */
+  vendedor?: string | null;
   clienteId: number;
   cliente?: Cliente;
   fecha: string;
@@ -176,7 +178,7 @@ export interface CrearSedeDto { nombre: string; ciudad: string; direccion: strin
 export interface CrearOCTallaDto { tallaId: number; cantidad: number; }
 export type CalidadPT = 'PRIMERA' | 'SEGUNDA';
 export interface CrearOCLineaDto { productoConfiguradoId: number; calidad?: CalidadPT; precioUnitario?: number; tallas: CrearOCTallaDto[]; }
-export interface CrearOCDto { clienteId: number; ocCliente?: string; observaciones?: string; sedeEntregaId?: number; direccionDespacho?: string; lineaId?: number; paraStock?: boolean; fechaEntrega?: string; fechaPedidoCliente?: string; lineas: CrearOCLineaDto[]; }
+export interface CrearOCDto { clienteId: number; ocCliente?: string; vendedor?: string; observaciones?: string; sedeEntregaId?: number; direccionDespacho?: string; lineaId?: number; paraStock?: boolean; fechaEntrega?: string; fechaPedidoCliente?: string; lineas: CrearOCLineaDto[]; }
 
 /** Cuántos pares de una talla de la OP salen en el despacho (despacho parcial). */
 export interface DispatchLine { opLineaTallaId: number; quantity: number; }
@@ -309,6 +311,7 @@ export interface CarteraCliente {
 export interface FilaPedidoExport {
   consecutivo: number;
   ocCliente: string | null;
+  vendedor?: string | null;
   cliente: string;
   nit: string | null;
   sede: string | null;
@@ -342,6 +345,7 @@ export interface FilaPedidoExport {
 export interface FilaPedidoTallaExport {
   consecutivo: number;
   ocCliente: string | null;
+  vendedor?: string | null;
   cliente: string;
   nit: string | null;
   linea: string | null;

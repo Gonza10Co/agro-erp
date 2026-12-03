@@ -37,6 +37,8 @@ export class CrearOCLineaDto {
 export class CrearOCDto {
   @Type(() => Number) @IsInt() clienteId!: number;
   @IsOptional() @IsString() ocCliente?: string;
+  // Quién vendió el pedido (texto libre). Declararlo o el ValidationPipe lo bota.
+  @IsOptional() @IsString() @MaxLength(80) vendedor?: string;
   @IsOptional() @IsString() observaciones?: string;
   // Sede de entrega del cliente. Si se omite, se usa su sede principal.
   @IsOptional() @Type(() => Number) @IsInt() sedeEntregaId?: number;

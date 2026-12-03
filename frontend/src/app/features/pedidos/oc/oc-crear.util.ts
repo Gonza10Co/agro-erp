@@ -41,6 +41,7 @@ export function destinoAlEditar(args: {
 export function construirDto(args: {
   clienteId: number;
   ocCliente?: string;
+  vendedor?: string;
   observaciones?: string;
   sedeEntregaId?: number | null;
   direccionDespacho?: string;
@@ -56,6 +57,8 @@ export function construirDto(args: {
   return {
     clienteId: args.clienteId,
     ocCliente: args.ocCliente ? args.ocCliente : undefined,
+    // Sin vendedor no se manda la clave.
+    ...(args.vendedor?.trim() ? { vendedor: args.vendedor.trim() } : {}),
     observaciones: args.observaciones ? args.observaciones : undefined,
     // Sin sede no se manda la clave: el backend caerá en la sede principal del cliente.
     ...(args.sedeEntregaId != null ? { sedeEntregaId: args.sedeEntregaId } : {}),
