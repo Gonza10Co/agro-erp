@@ -53,7 +53,15 @@ export interface PlanEscaneo {
   asignacion: { parId: number; opLineaTallaId: number }[];
 }
 
-export function planEscaneo(pares: ParEscaneado[], tallas: TallaDelPedido[]): PlanEscaneo {
+/**
+ * `sinCodigo`: pares que salen en el mismo despacho pero no se escanean (inventario sin
+ * etiqueta); se suman por talla a lo escaneado.
+ */
+export function planEscaneo(
+  pares: ParEscaneado[],
+  tallas: TallaDelPedido[],
+  sinCodigo: { opLineaTallaId: number; quantity: number }[] = [],
+): PlanEscaneo {
   if (pares.length === 0) throw new EscaneoError('Escanea al menos un par para despachar');
 
   const vistos = new Set<string>();
@@ -80,6 +88,15 @@ export function planEscaneo(pares: ParEscaneado[], tallas: TallaDelPedido[]): Pl
     asignacion.push({ parId: p.parId, opLineaTallaId: t.opLineaTallaId });
   }
 
+  for (const l of sinCodigo) {
+    if (!Number.isInteger(l.quantity) || l.quantity < 0)
+      throw new EscaneoError('Las cantidades sin código deben ser números enteros de pares, sin negativos');
+    if (l.quantity === 0) continue;
+    if (!tallas.some((t) => t.opLineaTallaId === l.opLineaTallaId))
+      throw new EscaneoError('Una de las tallas no pertenece a este pedido');
+    cuenta.set(l.opLineaTallaId, (cuenta.get(l.opLineaTallaId) ?? 0) + l.quantity);
+  }
+
   const lines: PlanEscaneo['lines'] = [];
   const faltantes: Faltante[] = [];
   for (const t of tallas) {
@@ -88,7 +105,7 @@ export function planEscaneo(pares: ParEscaneado[], tallas: TallaDelPedido[]): Pl
     const resta = needOf(t) - dispatchedOf(t);
     if (n > resta)
       throw new EscaneoError(
-        `De la talla ${t.tallaId} se escanearon ${n} pares y al pedido solo le faltan ${Math.max(resta, 0)} por despachar`,
+        `De la talla ${t.tallaId} salen ${n} pares y al pedido solo le faltan ${Math.max(resta, 0)} por despachar`,
       );
     lines.push({ opLineaTallaId: t.opLineaTallaId, quantity: n });
     if (n > t.reservado)

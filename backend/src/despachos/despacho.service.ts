@@ -12,6 +12,7 @@ import { DespacharDto } from './dto/despachar.dto';
 import { construirLineasDespacho } from './despacho-lineas';
 import { DispatchError, planDispatch, TallaDespachable } from './dispatch-plan';
 import { pendingOf, undispatchedOf } from '../pedidos/op/op-need';
+import { normalizarCodigoPar } from '../fabricacion/fabricacion-core';
 import { PtReassignmentService } from '../pedidos/reassignment/pt-reassignment.service';
 import { EscaneoError, ParEscaneado, planEscaneo, PlanEscaneo, TallaDelPedido } from './despacho-escaneo-core';
 
@@ -69,7 +70,7 @@ export class DespachoService {
    * Despacho con escaneo: valida los códigos contra la OP y devuelve lo que sale por talla
    * y lo que hay que traer de otros pedidos (lo escaneado que este pedido no tenía reservado).
    */
-  private async planearEscaneo(op: any, codigos: string[]): Promise<{ pares: any[]; plan: PlanEscaneo }> {
+  private async planearEscaneo(op: any, codigos: string[], sinCodigo: { opLineaTallaId: number; quantity: number }[]): Promise<{ pares: any[]; plan: PlanEscaneo }> {
     const pares = await this.prisma.par.findMany({
       where: { codigo: { in: codigos } },
       select: {
@@ -79,7 +80,7 @@ export class DespachoService {
     });
     const faltan = codigos.filter((c) => !pares.some((p: any) => p.codigo === c));
     if (faltan.length)
-      throw new BadRequestException(`No existe${faltan.length > 1 ? 'n' : ''} el${faltan.length > 1 ? 'los' : ''} par${faltan.length > 1 ? 'es' : ''} ${faltan.join(', ')}`);
+      throw new BadRequestException(faltan.length > 1 ? `No existen los pares ${faltan.join(', ')}` : `No existe el par ${faltan[0]}`);
     const escaneados: ParEscaneado[] = pares.map((p: any) => ({
       parId: p.id, codigo: p.codigo, productoConfiguradoId: p.productoConfiguradoId, tallaId: p.tallaId,
       calidad: p.calidad, estado: p.estado, celulaActual: p.celulaActual, yaDespachado: !!p.despachoPar,
@@ -93,7 +94,7 @@ export class DespachoService {
       })),
     );
     try {
-      return { pares, plan: planEscaneo(escaneados, tallas) };
+      return { pares, plan: planEscaneo(escaneados, tallas, sinCodigo) };
     } catch (e) {
       if (e instanceof EscaneoError) throw new BadRequestException(e.message);
       throw e;
@@ -156,13 +157,13 @@ export class DespachoService {
       throw new BadRequestException('Solo se puede despachar una OP amarrada o en producción');
 
     // Despacho con escaneo: los códigos definen qué sale (y de qué talla), como un parcial.
-    const codigos = [...new Set((dto.parCodes ?? []).map((c) => c.trim().toUpperCase()).filter(Boolean))];
-    if (dto.parCodes?.length && dto.lines)
-      throw new BadRequestException('Despacha escaneando pares o por cantidades, no las dos cosas a la vez');
+    // Los pares sin etiqueta (inventario inicial) salen en el mismo despacho por cantidad (`lines`).
+    // La pistola teclea según el idioma del teclado: el guion puede llegar como `'`.
+    const codigos = [...new Set((dto.parCodes ?? []).map((c) => normalizarCodigoPar(c)).filter(Boolean))];
     let escaneo: { pares: any[]; plan: PlanEscaneo } | null = null;
     if (dto.parCodes?.length) {
       if (codigos.length !== dto.parCodes.length) throw new BadRequestException('Hay códigos de par repetidos en el despacho');
-      escaneo = await this.planearEscaneo(op, codigos);
+      escaneo = await this.planearEscaneo(op, codigos, dto.lines ?? []);
     }
     const lineasPedidas = escaneo ? escaneo.plan.lines : (dto.lines ?? null);
 
