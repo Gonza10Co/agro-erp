@@ -1,7 +1,7 @@
 import { OrdenProduccion } from '../../../core/api/models/pedidos.models';
 import {
   resumenAmarre, filasPorTalla, filasPorBodega, bodegasDeOP, pendientesDeBodega,
-  despachadoTotal, reservadoTotal, filasDespacho, despachoCierraOP,
+  despachadoTotal, reservadoTotal, filasDespacho, filasEscaneo, despachoCierraOP,
 } from './amarre-view';
 
 // OP mock: 1 producto, 2 tallas. T36 completa en stock (Ibagué). T39 mitad stock (Ibagué+Bogotá), mitad a producir.
@@ -120,6 +120,12 @@ describe('amarre-view', () => {
       const sinBodega = opParcial();
       sinBodega.lineas![0].tallas[1].reservas = [];
       expect(filasDespacho(sinBodega).map((f) => f.talla)).toEqual([36]);
+    });
+
+    it('filasEscaneo: también las tallas sin nada en bodega, mientras les falte por despachar', () => {
+      const sinBodega = opParcial();
+      sinBodega.lineas![0].tallas[1].reservas = [];
+      expect(filasEscaneo(sinBodega).map((f) => [f.talla, f.reservado, f.porDespachar])).toEqual([[36, 10, 10], [39, 0, 240]]);
     });
 
     it('despachoCierraOP solo cuando lo despachado más lo de ahora cubre cada talla', () => {
