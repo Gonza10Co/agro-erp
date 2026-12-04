@@ -43,4 +43,15 @@ export class DespacharDto {
   @ValidateNested({ each: true })
   @Type(() => DispatchLineDto)
   lines?: DispatchLineDto[];
+
+  /**
+   * Despacho con escaneo: los códigos de los pares que de verdad se cargan. Definen qué
+   * sale (por talla); lo que el pedido no tenía reservado se trae de otro pedido. No va
+   * junto con `lines`.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsString({ each: true })
+  parCodes?: string[];
 }

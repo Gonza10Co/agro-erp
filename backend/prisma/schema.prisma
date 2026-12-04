@@ -740,6 +740,9 @@ model Despacho {
   createdAt          DateTime        @default(now())
 
   lineas  DespachoLinea[]
+  // Los pares que se escanearon al cargar (JP, 2026-12-03). Vacío en los despachos
+  // anteriores y en los que salen sin escanear.
+  pares   DespachoPar[]
   factura Factura?
 
   @@unique([opId, deliveryNumber])
@@ -760,6 +763,19 @@ model DespachoLinea {
   // mismo producto+talla+bodega colapsarían en un solo renglón del remito.
   calidad               CalidadPT           @default(PRIMERA)
   cantidad              Int
+
+  @@index([despachoId])
+}
+
+// Un par que salió en un despacho, escaneado al cargar. `parId` es único: un par solo
+// puede salir una vez, y es lo que impide despacharlo dos veces.
+model DespachoPar {
+  id         Int      @id @default(autoincrement())
+  despachoId Int
+  despacho   Despacho @relation(fields: [despachoId], references: [id])
+  parId      Int      @unique
+  par        Par      @relation(fields: [parId], references: [id])
+  createdAt  DateTime @default(now())
 
   @@index([despachoId])
 }
@@ -1170,6 +1186,8 @@ model Par {
   reposicionDeIncidencia IncidenciaCalidad?  @relation("reposicionDeIncidencia")
 
   eventos           EventoTrazabilidad[]
+  // Si ya salió en un despacho (escaneado al cargar).
+  despachoPar       DespachoPar?
   // La etiqueta impresa por adelantado de la que nació este par (si nació así).
   etiquetaReservada EtiquetaReservada?
 

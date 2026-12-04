@@ -1,0 +1,104 @@
+/**
+ * Despacho con escaneo (JP, 2026-12-03). Lógica pura, sin BD.
+ *
+ * El operario escanea los pares que de verdad carga. Cada código se valida (existe,
+ * está terminado en PT, no salió antes, es de un producto y talla que el pedido pidió)
+ * y se cuenta por talla del pedido. Si de una talla se escanean más pares de los que el
+ * pedido tiene reservados, la diferencia (`faltantes`) hay que traerla de la reserva de
+ * otro pedido: ese es el traslado automático que antes se hacía a mano.
+ */
+import { needOf, dispatchedOf } from '../pedidos/op/op-need';
+
+export interface ParEscaneado {
+  parId: number;
+  codigo: string;
+  productoConfiguradoId: number;
+  tallaId: number;
+  calidad: 'PRIMERA' | 'SEGUNDA';
+  estado: string;
+  celulaActual: string;
+  /** ¿Ya salió en otro despacho? */
+  yaDespachado: boolean;
+}
+
+export interface TallaDelPedido {
+  opLineaTallaId: number;
+  productoConfiguradoId: number;
+  tallaId: number;
+  calidad: 'PRIMERA' | 'SEGUNDA';
+  cantAmarrada?: number | null;
+  cantAProducir?: number | null;
+  reassignedOut?: number | null;
+  dispatched?: number | null;
+  /** Pares que el pedido tiene reservados de esta talla. */
+  reservado: number;
+}
+
+export interface Faltante {
+  opLineaTallaId: number;
+  productoConfiguradoId: number;
+  tallaId: number;
+  calidad: 'PRIMERA' | 'SEGUNDA';
+  /** Pares escaneados que el pedido no tiene reservados: hay que traerlos de otro pedido. */
+  faltan: number;
+}
+
+export class EscaneoError extends Error {}
+
+export interface PlanEscaneo {
+  /** Pares que salen, por talla del pedido. */
+  lines: { opLineaTallaId: number; quantity: number }[];
+  faltantes: Faltante[];
+  /** Cada par con la talla del pedido a la que cuenta. */
+  asignacion: { parId: number; opLineaTallaId: number }[];
+}
+
+export function planEscaneo(pares: ParEscaneado[], tallas: TallaDelPedido[]): PlanEscaneo {
+  if (pares.length === 0) throw new EscaneoError('Escanea al menos un par para despachar');
+
+  const vistos = new Set<string>();
+  for (const p of pares) {
+    if (vistos.has(p.codigo)) throw new EscaneoError(`El par ${p.codigo} está repetido en el despacho`);
+    vistos.add(p.codigo);
+  }
+
+  const porClave = new Map<string, TallaDelPedido>();
+  for (const t of tallas) porClave.set(`${t.productoConfiguradoId}|${t.tallaId}|${t.calidad}`, t);
+
+  const cuenta = new Map<number, number>();
+  const asignacion: PlanEscaneo['asignacion'] = [];
+  for (const p of pares) {
+    if (p.yaDespachado) throw new EscaneoError(`El par ${p.codigo} ya salió en otro despacho`);
+    if (p.estado !== 'TERMINADO' || p.celulaActual !== 'PT')
+      throw new EscaneoError(`El par ${p.codigo} todavía no está terminado en bodega (producto terminado)`);
+    const t = porClave.get(`${p.productoConfiguradoId}|${p.tallaId}|${p.calidad}`);
+    if (!t)
+      throw new EscaneoError(
+        `El par ${p.codigo} no es de lo que pidió este pedido (otro producto, talla o calidad)`,
+      );
+    cuenta.set(t.opLineaTallaId, (cuenta.get(t.opLineaTallaId) ?? 0) + 1);
+    asignacion.push({ parId: p.parId, opLineaTallaId: t.opLineaTallaId });
+  }
+
+  const lines: PlanEscaneo['lines'] = [];
+  const faltantes: Faltante[] = [];
+  for (const t of tallas) {
+    const n = cuenta.get(t.opLineaTallaId) ?? 0;
+    if (n === 0) continue;
+    const resta = needOf(t) - dispatchedOf(t);
+    if (n > resta)
+      throw new EscaneoError(
+        `De la talla ${t.tallaId} se escanearon ${n} pares y al pedido solo le faltan ${Math.max(resta, 0)} por despachar`,
+      );
+    lines.push({ opLineaTallaId: t.opLineaTallaId, quantity: n });
+    if (n > t.reservado)
+      faltantes.push({
+        opLineaTallaId: t.opLineaTallaId,
+        productoConfiguradoId: t.productoConfiguradoId,
+        tallaId: t.tallaId,
+        calidad: t.calidad,
+        faltan: n - t.reservado,
+      });
+  }
+  return { lines, faltantes, asignacion };
+}

@@ -183,7 +183,7 @@ export interface CrearOCDto { clienteId: number; ocCliente?: string; vendedor?: 
 /** Cuántos pares de una talla de la OP salen en el despacho (despacho parcial). */
 export interface DispatchLine { opLineaTallaId: number; quantity: number; }
 /** Sin `lines` sale todo lo reservado (la OP tiene que estar completa). */
-export interface DespacharParams { opId: number; autorizar?: boolean; motivo?: string; lines?: DispatchLine[]; }
+export interface DespacharParams { opId: number; autorizar?: boolean; motivo?: string; lines?: DispatchLine[]; parCodes?: string[]; }
 export interface DespachoListItem {
   id: number;
   consecutivo: number;

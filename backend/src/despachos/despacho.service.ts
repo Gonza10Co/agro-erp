@@ -12,6 +12,8 @@ import { DespacharDto } from './dto/despachar.dto';
 import { construirLineasDespacho } from './despacho-lineas';
 import { DispatchError, planDispatch, TallaDespachable } from './dispatch-plan';
 import { pendingOf, undispatchedOf } from '../pedidos/op/op-need';
+import { PtReassignmentService } from '../pedidos/reassignment/pt-reassignment.service';
+import { EscaneoError, ParEscaneado, planEscaneo, PlanEscaneo, TallaDelPedido } from './despacho-escaneo-core';
 
 const CAMBIO_EN_CURSO = 'El pedido cambió mientras se despachaba, vuelve a intentar';
 
@@ -22,47 +24,25 @@ interface Usuario {
 
 @Injectable()
 export class DespachoService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly reasignacion: PtReassignmentService,
+  ) {}
 
-  async despachar(dto: DespacharDto, user: Usuario) {
-    const op = await this.prisma.ordenProduccion.findUnique({
-      where: { id: dto.opId },
+  private readonly opInclude = {
+    oc: { include: { cliente: true } },
+    lineas: {
       include: {
-        oc: { include: { cliente: true } },
-        lineas: {
-          include: {
-            tallas: {
-              include: { reservas: { include: { inventarioPT: { include: { bodega: true } } } } },
-            },
-          },
+        tallas: {
+          include: { reservas: { include: { inventarioPT: { include: { bodega: true } } } } },
         },
       },
-    });
-    if (!op) throw new NotFoundException(`OP ${dto.opId} no existe`);
-    if (op.estado === 'DESPACHADA') throw new BadRequestException('La OP ya fue despachada');
-    // AMARRADA = salió toda de bodega; EN_PRODUCCION = se fabrica y su estado no
-    // cambia al terminar: lo que manda es lo que ya está reservado en PT (abajo).
-    if (op.estado !== 'AMARRADA' && op.estado !== 'EN_PRODUCCION')
-      throw new BadRequestException('Solo se puede despachar una OP amarrada o en producción');
+    },
+  } as const;
 
-    const parcial = dto.lines != null;
-    if (!parcial) {
-      // El despacho de siempre (sin `lines`): sale todo y el pedido tiene que estar
-      // completo. Producción pendiente = lo que el pedido necesita (amarrado de bodega +
-      // programado a fabricar − lo cedido a otro pedido) menos lo que ya tiene
-      // reservado y lo que ya salió en despachos parciales. `cantAProducir` no baja al
-      // producir: es lo programado, y así lo leen el corte y los tableros.
-      const faltan = op.lineas.reduce(
-        (acc: number, l: any) => acc + l.tallas.reduce((a: number, t: any) => a + pendingOf(t), 0),
-        0,
-      );
-      if (faltan > 0)
-        throw new BadRequestException(
-          `OP con producción pendiente: faltan ${faltan} pares por terminar; no se puede despachar completa (despacha una parte)`,
-        );
-    }
-
-    const tallas: TallaDespachable[] = op.lineas.flatMap((l: any) =>
+  /** Las tallas de la OP con lo que tienen reservado en bodega, listas para planear el despacho. */
+  private tallasDespachables(op: any): TallaDespachable[] {
+    return op.lineas.flatMap((l: any) =>
       l.tallas.map((t: any) => ({
         opLineaTallaId: t.id,
         productoConfiguradoId: l.productoConfiguradoId,
@@ -83,13 +63,140 @@ export class DespachoService {
         })),
       })),
     );
-    let plan: ReturnType<typeof planDispatch>;
+  }
+
+  /**
+   * Despacho con escaneo: valida los códigos contra la OP y devuelve lo que sale por talla
+   * y lo que hay que traer de otros pedidos (lo escaneado que este pedido no tenía reservado).
+   */
+  private async planearEscaneo(op: any, codigos: string[]): Promise<{ pares: any[]; plan: PlanEscaneo }> {
+    const pares = await this.prisma.par.findMany({
+      where: { codigo: { in: codigos } },
+      select: {
+        id: true, codigo: true, productoConfiguradoId: true, tallaId: true, calidad: true,
+        estado: true, celulaActual: true, despachoPar: { select: { id: true } },
+      },
+    });
+    const faltan = codigos.filter((c) => !pares.some((p: any) => p.codigo === c));
+    if (faltan.length)
+      throw new BadRequestException(`No existe${faltan.length > 1 ? 'n' : ''} el${faltan.length > 1 ? 'los' : ''} par${faltan.length > 1 ? 'es' : ''} ${faltan.join(', ')}`);
+    const escaneados: ParEscaneado[] = pares.map((p: any) => ({
+      parId: p.id, codigo: p.codigo, productoConfiguradoId: p.productoConfiguradoId, tallaId: p.tallaId,
+      calidad: p.calidad, estado: p.estado, celulaActual: p.celulaActual, yaDespachado: !!p.despachoPar,
+    }));
+    const tallas: TallaDelPedido[] = op.lineas.flatMap((l: any) =>
+      l.tallas.map((t: any) => ({
+        opLineaTallaId: t.id, productoConfiguradoId: l.productoConfiguradoId, tallaId: t.tallaId,
+        calidad: l.calidad ?? 'PRIMERA', cantAmarrada: t.cantAmarrada, cantAProducir: t.cantAProducir,
+        reassignedOut: t.reassignedOut, dispatched: t.dispatched,
+        reservado: (t.reservas ?? []).reduce((a: number, r: any) => a + r.cantidad, 0),
+      })),
+    );
     try {
-      plan = planDispatch(tallas, dto.lines ?? null);
+      return { pares, plan: planEscaneo(escaneados, tallas) };
     } catch (e) {
-      if (e instanceof DispatchError) throw new BadRequestException(e.message);
+      if (e instanceof EscaneoError) throw new BadRequestException(e.message);
       throw e;
     }
+  }
+
+  /**
+   * Trae para `op` los pares que se cargaron y que otro pedido tenía reservados: primero de
+   * los pedidos de stock, después de los más nuevos. Es el traslado que gerencia hacía a
+   * mano (pasar pares), con su registro y su motivo.
+   */
+  private async traerDeOtrosPedidos(tx: any, op: any, f: PlanEscaneo['faltantes'][number], consecutivoDespacho: number, userId: number) {
+    const reservas = await tx.reservaInventarioPT.findMany({
+      where: {
+        inventarioPT: { productoConfiguradoId: f.productoConfiguradoId, tallaId: f.tallaId, calidad: f.calidad },
+        opLineaTalla: { opLinea: { opId: { not: op.id }, op: { estado: { in: ['CREADA', 'AMARRADA', 'EN_PRODUCCION'] } } } },
+      },
+      include: { opLineaTalla: { include: { opLinea: { include: { op: { include: { oc: true } } } } } } },
+    });
+    const porOp = new Map<number, { op: any; cantidad: number }>();
+    for (const r of reservas) {
+      const o = r.opLineaTalla.opLinea.op;
+      const prev = porOp.get(o.id);
+      if (prev) prev.cantidad += r.cantidad;
+      else porOp.set(o.id, { op: o, cantidad: r.cantidad });
+    }
+    const donantes = [...porOp.values()].sort(
+      (a, b) => Number(b.op.oc.paraStock) - Number(a.op.oc.paraStock) || b.op.id - a.op.id,
+    );
+    let resto = f.faltan;
+    for (const d of donantes) {
+      if (resto <= 0) break;
+      const c = Math.min(resto, d.cantidad);
+      await this.reasignacion.moveEnTx(
+        tx,
+        d.op.id,
+        op.id,
+        { productoConfiguradoId: f.productoConfiguradoId, tallaId: f.tallaId, calidad: f.calidad, quantity: c, reason: '' },
+        userId,
+        `Traslado automático al despachar DSP-${consecutivoDespacho} (pares escaneados al cargar)`,
+      );
+      resto -= c;
+    }
+    if (resto > 0)
+      throw new BadRequestException(
+        `Se escanearon ${f.faltan} pares de más para el pedido y no hay otros pedidos con pares reservados de esa talla para completarlos (faltan ${resto})`,
+      );
+  }
+
+  async despachar(dto: DespacharDto, user: Usuario) {
+    const op = await this.prisma.ordenProduccion.findUnique({
+      where: { id: dto.opId },
+      include: this.opInclude,
+    });
+    if (!op) throw new NotFoundException(`OP ${dto.opId} no existe`);
+    if (op.estado === 'DESPACHADA') throw new BadRequestException('La OP ya fue despachada');
+    // AMARRADA = salió toda de bodega; EN_PRODUCCION = se fabrica y su estado no
+    // cambia al terminar: lo que manda es lo que ya está reservado en PT (abajo).
+    if (op.estado !== 'AMARRADA' && op.estado !== 'EN_PRODUCCION')
+      throw new BadRequestException('Solo se puede despachar una OP amarrada o en producción');
+
+    // Despacho con escaneo: los códigos definen qué sale (y de qué talla), como un parcial.
+    const codigos = [...new Set((dto.parCodes ?? []).map((c) => c.trim().toUpperCase()).filter(Boolean))];
+    if (dto.parCodes?.length && dto.lines)
+      throw new BadRequestException('Despacha escaneando pares o por cantidades, no las dos cosas a la vez');
+    let escaneo: { pares: any[]; plan: PlanEscaneo } | null = null;
+    if (dto.parCodes?.length) {
+      if (codigos.length !== dto.parCodes.length) throw new BadRequestException('Hay códigos de par repetidos en el despacho');
+      escaneo = await this.planearEscaneo(op, codigos);
+    }
+    const lineasPedidas = escaneo ? escaneo.plan.lines : (dto.lines ?? null);
+
+    const parcial = lineasPedidas != null;
+    if (!parcial) {
+      // El despacho de siempre (sin `lines`): sale todo y el pedido tiene que estar
+      // completo. Producción pendiente = lo que el pedido necesita (amarrado de bodega +
+      // programado a fabricar − lo cedido a otro pedido) menos lo que ya tiene
+      // reservado y lo que ya salió en despachos parciales. `cantAProducir` no baja al
+      // producir: es lo programado, y así lo leen el corte y los tableros.
+      const faltan = op.lineas.reduce(
+        (acc: number, l: any) => acc + l.tallas.reduce((a: number, t: any) => a + pendingOf(t), 0),
+        0,
+      );
+      if (faltan > 0)
+        throw new BadRequestException(
+          `OP con producción pendiente: faltan ${faltan} pares por terminar; no se puede despachar completa (despacha una parte)`,
+        );
+    }
+
+    const tallas = this.tallasDespachables(op);
+    // Con faltantes (se cargó lo que otro pedido tenía reservado) el plan real se arma adentro
+    // de la transacción, después del traslado; acá solo se valida el resto.
+    const hayTraslado = (escaneo?.plan.faltantes.length ?? 0) > 0;
+    let plan!: ReturnType<typeof planDispatch>;
+    const planear = (ts: TallaDespachable[]) => {
+      try {
+        return planDispatch(ts, lineasPedidas);
+      } catch (e) {
+        if (e instanceof DispatchError) throw new BadRequestException(e.message);
+        throw e;
+      }
+    };
+    if (!hayTraslado) plan = planear(tallas);
 
     // La regla de cartera aplica igual a cada despacho, parcial o total.
     const estado = op.oc.cliente.estadoCartera;
@@ -106,7 +213,6 @@ export class DespachoService {
     }
 
     const tallaIds: number[] = tallas.map((t) => t.opLineaTallaId).filter((id) => id != null);
-    const lineas = construirLineasDespacho(plan.takes);
 
     return this.prisma.$transaction(async (tx) => {
       // La OP primero (mismo orden que la reasignación de pares): dos despachos de la
@@ -117,6 +223,13 @@ export class DespachoService {
         throw new ConflictException(CAMBIO_EN_CURSO);
 
       const consecutivo = await siguienteConsecutivo(tx, 'despacho');
+
+      if (hayTraslado) {
+        for (const f of escaneo!.plan.faltantes) await this.traerDeOtrosPedidos(tx, op, f, consecutivo, user.sub);
+        const fresca = await tx.ordenProduccion.findUnique({ where: { id: op.id }, include: this.opInclude });
+        plan = planear(this.tallasDespachables(fresca));
+      }
+      const lineas = construirLineasDespacho(plan.takes);
 
       for (const r of plan.takes) {
         const res = await tx.inventarioPT.updateMany({
@@ -199,6 +312,16 @@ export class DespachoService {
           lineas: { create: lineas },
         },
       });
+
+      // Los pares escaneados quedan atados a este despacho (y ya no pueden salir otra vez).
+      if (escaneo) {
+        try {
+          await tx.despachoPar.createMany({ data: escaneo.pares.map((p: any) => ({ despachoId: despacho.id, parId: p.id })) });
+        } catch (e: any) {
+          if (e?.code === 'P2002') throw new ConflictException('Uno de los pares ya salió en otro despacho, vuelve a escanear');
+          throw e;
+        }
+      }
 
       if (!cierra) return { ...despacho, opClosed: false };
 
