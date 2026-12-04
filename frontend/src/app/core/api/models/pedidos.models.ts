@@ -316,6 +316,7 @@ export interface FilaPedidoExport {
   nit: string | null;
   sede: string | null;
   ciudadEntrega: string | null;
+  direccionEntrega?: string | null;
   linea: string | null;
   paraStock: boolean;
   estado: EstadoOC;
@@ -348,6 +349,9 @@ export interface FilaPedidoTallaExport {
   vendedor?: string | null;
   cliente: string;
   nit: string | null;
+  sede?: string | null;
+  ciudadEntrega?: string | null;
+  direccionEntrega?: string | null;
   linea: string | null;
   paraStock: boolean;
   estado: EstadoOC;

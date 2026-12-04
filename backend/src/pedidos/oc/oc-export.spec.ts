@@ -14,7 +14,7 @@ const oc = (over: Partial<OCParaExportar> = {}): OCParaExportar => ({
   fechaPedidoCliente: new Date('2026-11-10T00:00:00Z'),
   observaciones: 'va en bolsa',
   cliente: { nit: '900123', nombre: 'CALZATODO SA' },
-  sedeEntrega: { nombre: 'Principal', ciudad: 'Bogotá' },
+  sedeEntrega: { nombre: 'Principal', ciudad: 'Bogotá', direccion: 'Cra 10 # 20-30' },
   linea: { nombre: 'Basarili' },
   lineas: [
     {
@@ -80,7 +80,7 @@ describe('oc-export', () => {
     const { pedidos } = aplanarPedidos([oc()]);
     expect(pedidos).toHaveLength(1);
     expect(pedidos[0]).toEqual(expect.objectContaining({
-      consecutivo: 19, sede: 'Principal', ciudadEntrega: 'Bogotá',
+      consecutivo: 19, sede: 'Principal', ciudadEntrega: 'Bogotá', direccionEntrega: 'Cra 10 # 20-30',
       referencias: '101, 102', marcas: 'PODEROSA, ALPACA', productos: 'PODEROSA · Con puntera, ALPACA',
       totalPares: 60, deBodega: 5, aProducir: 45, despachados: 5, pendientes: 55,
       valor: 43000 * 50, opConsecutivo: 1, opEstado: 'EN_PRODUCCION',
@@ -124,6 +124,15 @@ describe('oc-export', () => {
     expect(tallas[1]).toEqual(expect.objectContaining({ talla: 42, despachados: 30, pendientes: 0 }));
     // Número de entregas del pedido (JP 20-nov: cuántas veces se le ha despachado).
     expect(pedidos[0].entregas).toBe(2);
+  });
+
+  it('la sede, la ciudad y la dirección de entrega salen en las dos hojas; sin sede, null', () => {
+    const con = aplanarPedidos([oc({})]);
+    expect(con.pedidos[0].direccionEntrega).toBe('Cra 10 # 20-30');
+    expect(con.tallas.every((t) => t.sede === 'Principal' && t.ciudadEntrega === 'Bogotá' && t.direccionEntrega === 'Cra 10 # 20-30')).toBe(true);
+    const sin = aplanarPedidos([oc({ sedeEntrega: null })]);
+    expect(sin.tallas[0].ciudadEntrega).toBeNull();
+    expect(sin.pedidos[0].direccionEntrega).toBeNull();
   });
 
   it('el vendedor sale en las dos hojas; sin vendedor, null', () => {

@@ -9,14 +9,14 @@ import { badgeOC, badgeOP } from './estado-badge';
  */
 
 export const COLUMNAS_PEDIDOS = [
-  'Pedido', 'OC cliente', 'Vendedor', 'Cliente', 'NIT', 'Sede', 'Ciudad entrega', 'Línea', 'Tipo', 'Estado',
+  'Pedido', 'OC cliente', 'Vendedor', 'Cliente', 'NIT', 'Sede', 'Ciudad entrega', 'Dirección entrega', 'Línea', 'Tipo', 'Estado',
   'Fecha pedido cliente', 'Subido al ERP', 'Confirmado', 'Fecha entrega', 'OP', 'Estado OP',
   'Referencias', 'Marcas', 'Productos', 'Total pares', 'De bodega', 'A producir', 'Despachados',
   'Entregas', 'Pendientes', 'Valor', 'Observaciones', 'Novedad',
 ];
 
 export const COLUMNAS_TALLAS = [
-  'Pedido', 'OC cliente', 'Vendedor', 'Cliente', 'NIT', 'Línea', 'Tipo', 'Estado',
+  'Pedido', 'OC cliente', 'Vendedor', 'Cliente', 'NIT', 'Sede', 'Ciudad entrega', 'Dirección entrega', 'Línea', 'Tipo', 'Estado',
   'Fecha pedido cliente', 'Subido al ERP', 'Confirmado', 'Fecha entrega',
   'Referencia', 'Marca', 'Producto', 'Código', 'Calidad', 'Talla', 'Pares pedidos',
   'De bodega', 'A producir', 'Despachados', 'Pendientes', 'OP', 'Estado OP',
@@ -33,7 +33,7 @@ export function hojasPedidos(d: PedidosExport): Hoja[] {
   const pedidos: Celda[][] = [encabezado(COLUMNAS_PEDIDOS)];
   for (const p of d.pedidos) {
     pedidos.push([
-      `OC-${p.consecutivo}`, p.ocCliente, p.vendedor ?? null, p.cliente, p.nit, p.sede, p.ciudadEntrega, p.linea,
+      `OC-${p.consecutivo}`, p.ocCliente, p.vendedor ?? null, p.cliente, p.nit, p.sede, p.ciudadEntrega, p.direccionEntrega ?? null, p.linea,
       tipo(p.paraStock), badgeOC(p.estado)?.label ?? p.estado,
       celdaFecha(p.fechaPedidoCliente), celdaFecha(p.fechaSubida), celdaFecha(p.fechaConfirmacion), celdaFecha(p.fechaEntrega),
       op(p.opConsecutivo), p.opEstado ? badgeOP(p.opEstado)?.label ?? p.opEstado : null,
@@ -45,7 +45,7 @@ export function hojasPedidos(d: PedidosExport): Hoja[] {
   const tallas: Celda[][] = [encabezado(COLUMNAS_TALLAS)];
   for (const t of d.tallas) {
     tallas.push([
-      `OC-${t.consecutivo}`, t.ocCliente, t.vendedor ?? null, t.cliente, t.nit, t.linea, tipo(t.paraStock), badgeOC(t.estado)?.label ?? t.estado,
+      `OC-${t.consecutivo}`, t.ocCliente, t.vendedor ?? null, t.cliente, t.nit, t.sede ?? null, t.ciudadEntrega ?? null, t.direccionEntrega ?? null, t.linea, tipo(t.paraStock), badgeOC(t.estado)?.label ?? t.estado,
       celdaFecha(t.fechaPedidoCliente), celdaFecha(t.fechaSubida), celdaFecha(t.fechaConfirmacion), celdaFecha(t.fechaEntrega),
       t.referencia, t.marca, t.producto, t.codigo, CALIDAD[t.calidad] ?? t.calidad, t.talla, t.cantidad,
       t.deBodega, t.aProducir, t.despachados, t.pendientes,
@@ -58,13 +58,13 @@ export function hojasPedidos(d: PedidosExport): Hoja[] {
     {
       nombre: 'Pedidos',
       filas: pedidos,
-      anchos: [9, 14, 18, 34, 13, 14, 14, 11, 9, 14, 12, 12, 12, 12, 8, 14, 14, 24, 34, 9, 9, 9, 11, 9, 10, 13, 40, 40],
+      anchos: [9, 14, 18, 34, 13, 14, 14, 30, 11, 9, 14, 12, 12, 12, 12, 8, 14, 14, 24, 34, 9, 9, 9, 11, 9, 10, 13, 40, 40],
       congelar: { filas: 1 },
     },
     {
       nombre: 'Pedidos por talla',
       filas: tallas,
-      anchos: [9, 14, 18, 34, 13, 11, 9, 14, 12, 12, 12, 12, 9, 22, 34, 12, 9, 6, 9, 9, 9, 11, 10, 8, 14, 11, 13, 40, 40],
+      anchos: [9, 14, 18, 34, 13, 14, 14, 30, 11, 9, 14, 12, 12, 12, 12, 9, 22, 34, 12, 9, 6, 9, 9, 9, 11, 10, 8, 14, 11, 13, 40, 40],
       congelar: { filas: 1 },
     },
   ];

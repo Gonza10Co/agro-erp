@@ -51,7 +51,7 @@ export interface OCParaExportar {
   /** Quién vendió el pedido. Opcional para no romper llamadores viejos. */
   vendedor?: string | null;
   cliente: { nit: string | null; nombre: string };
-  sedeEntrega: { nombre: string; ciudad: string } | null;
+  sedeEntrega: { nombre: string; ciudad: string; direccion?: string } | null;
   linea: { nombre: string } | null;
   lineas: LineaOC[];
   ordenProduccion: OPExport | null;
@@ -65,6 +65,7 @@ export interface FilaPedidoExport {
   nit: string | null;
   sede: string | null;
   ciudadEntrega: string | null;
+  direccionEntrega: string | null;
   linea: string | null;
   paraStock: boolean;
   estado: string;
@@ -96,6 +97,9 @@ export interface FilaPedidoTallaExport {
   vendedor: string | null;
   cliente: string;
   nit: string | null;
+  sede: string | null;
+  ciudadEntrega: string | null;
+  direccionEntrega: string | null;
   linea: string | null;
   paraStock: boolean;
   estado: string;
@@ -177,6 +181,9 @@ export function aplanarPedidos(ocs: OCParaExportar[]): PedidosExport {
       vendedor: oc.vendedor ?? null,
       cliente: oc.cliente.nombre,
       nit: oc.cliente.nit || null,
+      sede: oc.sedeEntrega?.nombre ?? null,
+      ciudadEntrega: oc.sedeEntrega?.ciudad ?? null,
+      direccionEntrega: oc.sedeEntrega?.direccion ?? null,
       linea: oc.linea?.nombre ?? null,
       paraStock: oc.paraStock,
       estado: oc.estado,
@@ -224,8 +231,6 @@ export function aplanarPedidos(ocs: OCParaExportar[]): PedidosExport {
     const { fechaPedidoCliente, fechaSubida, fechaConfirmacion, fechaEntrega, ...cabeza } = comun;
     pedidos.push({
       ...cabeza,
-      sede: oc.sedeEntrega?.nombre ?? null,
-      ciudadEntrega: oc.sedeEntrega?.ciudad ?? null,
       fechaPedidoCliente,
       fechaSubida,
       fechaConfirmacion,
