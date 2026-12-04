@@ -5,5 +5,6 @@ import { PtReassignmentService } from './pt-reassignment.service';
 @Module({
   controllers: [PtReassignmentController],
   providers: [PtReassignmentService],
+  exports: [PtReassignmentService],
 })
 export class PtReassignmentModule {}

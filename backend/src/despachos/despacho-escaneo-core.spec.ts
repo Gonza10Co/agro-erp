@@ -1,0 +1,50 @@
+import { EscaneoError, ParEscaneado, planEscaneo, TallaDelPedido } from './despacho-escaneo-core';
+
+const par = (n: number, over: Partial<ParEscaneado> = {}): ParEscaneado => ({
+  parId: n, codigo: `OF6-${n}`, productoConfiguradoId: 16, tallaId: 6, calidad: 'PRIMERA',
+  estado: 'TERMINADO', celulaActual: 'PT', yaDespachado: false, ...over,
+});
+const talla = (over: Partial<TallaDelPedido> = {}): TallaDelPedido => ({
+  opLineaTallaId: 70, productoConfiguradoId: 16, tallaId: 6, calidad: 'PRIMERA',
+  cantAmarrada: 4, cantAProducir: 0, reassignedOut: 0, dispatched: 0, reservado: 4, ...over,
+});
+
+describe('planEscaneo', () => {
+  it('cuenta los pares por talla del pedido', () => {
+    const r = planEscaneo([par(1), par(2)], [talla()]);
+    expect(r.lines).toEqual([{ opLineaTallaId: 70, quantity: 2 }]);
+    expect(r.faltantes).toEqual([]);
+    expect(r.asignacion).toEqual([{ parId: 1, opLineaTallaId: 70 }, { parId: 2, opLineaTallaId: 70 }]);
+  });
+
+  it('lo escaneado por encima de lo reservado queda como faltante (hay que traerlo de otro pedido)', () => {
+    const r = planEscaneo([par(1), par(2), par(3), par(4)], [talla({ reservado: 0 })]);
+    expect(r.lines).toEqual([{ opLineaTallaId: 70, quantity: 4 }]);
+    expect(r.faltantes).toEqual([
+      { opLineaTallaId: 70, productoConfiguradoId: 16, tallaId: 6, calidad: 'PRIMERA', faltan: 4 },
+    ]);
+  });
+
+  it('rechaza un par ya despachado, repetido o que no está terminado en PT', () => {
+    expect(() => planEscaneo([par(1, { yaDespachado: true })], [talla()])).toThrow(/ya salió/);
+    expect(() => planEscaneo([par(1), par(1)], [talla()])).toThrow(/repetido/);
+    expect(() => planEscaneo([par(1, { estado: 'EN_PROCESO', celulaActual: 'INYECCION' })], [talla()])).toThrow(
+      /no está terminado/,
+    );
+  });
+
+  it('rechaza un par de otro producto, talla o calidad que el pedido no pidió', () => {
+    expect(() => planEscaneo([par(1, { tallaId: 7 })], [talla()])).toThrow(/no es de lo que pidió/);
+    expect(() => planEscaneo([par(1, { calidad: 'SEGUNDA' })], [talla()])).toThrow(EscaneoError);
+  });
+
+  it('no deja despachar más de lo que le falta al pedido', () => {
+    expect(() => planEscaneo([par(1), par(2), par(3)], [talla({ cantAmarrada: 4, dispatched: 2 })])).toThrow(
+      /solo le faltan 2/,
+    );
+  });
+
+  it('exige al menos un par', () => {
+    expect(() => planEscaneo([], [talla()])).toThrow(/al menos un par/);
+  });
+});

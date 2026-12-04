@@ -52,9 +52,9 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
               }
             </div>
           </div>
-          @if (puedeEditar && (o.estado === 'AMARRADA' || o.estado === 'CREADA' || despachable() || ((puedeOperarProduccion || puedeRecalcular) && requerible()))) {
+          @if (puedeEditar && (o.estado === 'AMARRADA' || o.estado === 'CREADA' || despachable() || puedeEscanear() || ((puedeOperarProduccion || puedeRecalcular) && requerible()))) {
             <div class="page-actions">
-              @if (despachable() && puedeOperarProduccion && !despachoAbierto()) {
+              @if ((despachable() || puedeEscanear()) && puedeOperarProduccion && !despachoAbierto()) {
                 <button class="btn btn-primary" type="button" [disabled]="accion()" (click)="abrirDespacho()">Despachar</button>
               }
               @if (requerible() && puedeOperarProduccion) {
@@ -106,8 +106,22 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
         @if (despachoAbierto()) {
           <div class="card desp-card"><div class="card-body">
             <h3 style="font-size:var(--text-h3);font-weight:var(--fw-semibold)">Despachar</h3>
-            <p class="cell-sub">Solo sale lo que ya está en bodega para este pedido. Cambia las cantidades para despachar una parte; lo demás queda pendiente para otro despacho.</p>
-            <div class="table-scroll">
+            <p class="cell-sub">Escanea los pares que de verdad vas a cargar: el sistema los descuenta y, si alguno estaba reservado para otro pedido, lo pasa a este solo. O, sin escanear, cambia las cantidades para despachar una parte de lo que ya está en bodega para este pedido.</p>
+            <div class="scan-box">
+              <input class="cb-input scan-input" type="text" autocomplete="off" autocapitalize="characters" placeholder="Escanea o escribe el código del par (OF6-0976) y Enter"
+                aria-label="Código del par a despachar"
+                [ngModel]="codigoEscaneo()" (ngModelChange)="codigoEscaneo.set($event)" (keydown.enter)="agregarCodigo(); $event.preventDefault()" />
+              <button class="btn btn-secondary" type="button" (click)="agregarCodigo()" [disabled]="!codigoEscaneo().trim()">Agregar</button>
+            </div>
+            @if (errorEscaneo()) { <p style="color:var(--error);font-size:var(--text-sm);margin-top:var(--sp-2)">{{ errorEscaneo() }}</p> }
+            @if (modoEscaneo()) {
+              <ul class="scan-list">
+                @for (c of escaneados(); track c) {
+                  <li><span class="cell-mono">{{ c }}</span> <button class="btn btn-ghost btn-sm" type="button" [attr.aria-label]="'Quitar ' + c" (click)="quitarCodigo(c)">Quitar</button></li>
+                }
+              </ul>
+            }
+            <div class="table-scroll" [hidden]="modoEscaneo()">
               <table class="data desp-table">
                 <thead><tr><th>Producto</th><th>Talla</th><th class="num">Ya despachado</th><th class="num">Por despachar</th><th class="num">En bodega</th><th class="num">A despachar</th></tr></thead>
                 <tbody>
@@ -132,7 +146,9 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
             <div class="desp-foot">
               <div>
                 <b>{{ totalDespacho() | number:'1.0-0' }} pares</b>
-                @if (despachoInvalido()) {
+                @if (modoEscaneo()) {
+                  <span class="cell-sub"> · escaneados; los que este pedido no tenía en bodega se traen de otro pedido</span>
+                } @else if (despachoInvalido()) {
                   <span style="color:var(--error)"> · cada talla va de 0 a lo que hay en bodega</span>
                 } @else if (cierraOP()) {
                   <span class="cell-sub"> · sale todo lo pedido: la OP se cierra</span>
@@ -142,7 +158,7 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
               </div>
               <div style="display:flex;gap:var(--sp-2)">
                 <button class="btn btn-secondary" type="button" [disabled]="accion()" (click)="cerrarDespacho()">Cancelar</button>
-                <button class="btn btn-primary" type="button" [class.is-loading]="accion()" [disabled]="accion() || despachoInvalido() || totalDespacho() === 0" (click)="despachar()">Confirmar despacho</button>
+                <button class="btn btn-primary" type="button" [class.is-loading]="accion()" [disabled]="accion() || (!modoEscaneo() && (despachoInvalido() || totalDespacho() === 0))" (click)="despachar()">Confirmar despacho</button>
               </div>
             </div>
           </div></div>
@@ -335,6 +351,10 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
     .desp-card{margin-bottom:var(--sp-5)}
     .desp-table th.num,.desp-table td.num{text-align:right}
     .desp-input{width:90px;text-align:right}
+    .scan-box{display:flex;gap:var(--sp-2);margin:var(--sp-3) 0}
+    .scan-input{flex:1;font-family:var(--font-mono)}
+    .scan-list{list-style:none;margin:var(--sp-2) 0;padding:0;display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+    .scan-list li{display:flex;align-items:center;gap:var(--sp-1);border:var(--bw) solid var(--border);border-radius:var(--radius-sm);padding:2px var(--sp-2)}
     .desp-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-top:var(--sp-4)}
     .cartera-banner{border-color:color-mix(in oklch,var(--error) 40%,var(--border));margin-bottom:var(--sp-5)}
     .cb-input{padding:var(--sp-2) var(--sp-3);border:var(--bw) solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text)}
@@ -438,7 +458,29 @@ export class OpDetalleComponent implements OnInit {
   despachoAbierto = signal(false);
   cantidades = signal<Record<number, number>>({});
   filasDesp = computed(() => { const o = this.op(); return o ? filasDespacho(o) : []; });
-  totalDespacho = computed(() => Object.values(this.cantidades()).reduce((a, c) => a + (Number(c) || 0), 0));
+  totalDespacho = computed(() =>
+    this.modoEscaneo() ? this.escaneados().length : Object.values(this.cantidades()).reduce((a, c) => a + (Number(c) || 0), 0));
+
+  // Despacho con escaneo (JP, 2026-12-03): los códigos escaneados reemplazan a las cantidades.
+  escaneados = signal<string[]>([]);
+  codigoEscaneo = signal('');
+  errorEscaneo = signal('');
+  modoEscaneo = computed(() => this.escaneados().length > 0);
+  /** Se puede despachar escaneando aunque el pedido no tenga nada reservado: los pares pueden estar en otro pedido. */
+  puedeEscanear = computed(() => { const o = this.op(); return !!o && (o.estado === 'AMARRADA' || o.estado === 'EN_PRODUCCION'); });
+
+  agregarCodigo(): void {
+    const c = this.codigoEscaneo().trim().toUpperCase();
+    if (!c) return;
+    this.codigoEscaneo.set('');
+    if (this.escaneados().includes(c)) { this.errorEscaneo.set(`El par ${c} ya está en la lista`); return; }
+    this.errorEscaneo.set('');
+    this.escaneados.update((l) => [...l, c]);
+  }
+
+  quitarCodigo(c: string): void {
+    this.escaneados.update((l) => l.filter((x) => x !== c));
+  }
   despachoInvalido = computed(() => this.filasDesp().some((f) => {
     const c = this.cantidades()[f.opLineaTallaId];
     return !Number.isInteger(c) || c < 0 || c > f.reservado;
@@ -452,10 +494,12 @@ export class OpDetalleComponent implements OnInit {
     this.cantidades.set(c);
     this.error.set('');
     this.carteraBloqueada.set(false);
+    this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set('');
     this.despachoAbierto.set(true);
   }
 
   cerrarDespacho(): void {
+    this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set('');
     this.despachoAbierto.set(false);
     this.carteraBloqueada.set(false);
     this.error.set('');
@@ -497,7 +541,9 @@ export class OpDetalleComponent implements OnInit {
     this.accion.set(true); this.error.set('');
     const body: DespacharParams = autorizar ? { opId: o.id, autorizar: true, motivo: this.motivo() } : { opId: o.id };
     // Con el formulario abierto viajan las cantidades por talla (las en cero no salen).
-    if (this.despachoAbierto()) {
+    if (this.despachoAbierto() && this.modoEscaneo()) {
+      body.parCodes = this.escaneados();
+    } else if (this.despachoAbierto()) {
       body.lines = Object.entries(this.cantidades())
         .map(([id, q]) => ({ opLineaTallaId: Number(id), quantity: Number(q) }))
         .filter((l) => l.quantity > 0);

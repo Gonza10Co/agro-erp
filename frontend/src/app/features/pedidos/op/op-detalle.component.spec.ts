@@ -124,6 +124,46 @@ describe('OpDetalleComponent — despacho parcial', () => {
     expect(cmp.despachoInvalido()).toBe(false);
   });
 
+  it('con la OP viva se puede abrir el despacho para escanear aunque no tenga nada reservado', () => {
+    const cmp = crear().componentInstance;
+    const sinBodega = opBodega();
+    sinBodega.lineas[0].tallas[0].reservas = [];
+    cmp.op.set(sinBodega);
+    expect(cmp.despachable()).toBe(false);
+    expect(cmp.puedeEscanear()).toBe(true);
+    cmp.op.set({ ...sinBodega, estado: 'DESPACHADA' });
+    expect(cmp.puedeEscanear()).toBe(false);
+  });
+
+  it('escanear: normaliza el código, no deja repetirlo y se puede quitar', () => {
+    const cmp = crear().componentInstance;
+    cmp.op.set(opBodega());
+    cmp.abrirDespacho();
+    cmp.codigoEscaneo.set(' of6-1 ');
+    cmp.agregarCodigo();
+    cmp.codigoEscaneo.set('OF6-1');
+    cmp.agregarCodigo();
+    expect(cmp.escaneados()).toEqual(['OF6-1']);
+    expect(cmp.errorEscaneo()).toMatch(/ya está en la lista/);
+    expect(cmp.modoEscaneo()).toBe(true);
+    expect(cmp.totalDespacho()).toBe(1);
+    cmp.quitarCodigo('OF6-1');
+    expect(cmp.modoEscaneo()).toBe(false);
+  });
+
+  it('con pares escaneados POSTea los códigos (sin cantidades) y navega a despachos', () => {
+    const cmp = crear().componentInstance;
+    const navSpy = spyOn(TestBed.inject(Router), 'navigateByUrl');
+    cmp.op.set(opBodega());
+    cmp.abrirDespacho();
+    for (const c of ['OF6-1', 'OF6-2']) { cmp.codigoEscaneo.set(c); cmp.agregarCodigo(); }
+    cmp.despachar();
+    const req = http.expectOne('http://localhost:3001/despachos');
+    expect(req.request.body).toEqual({ opId: 7, parCodes: ['OF6-1', 'OF6-2'] });
+    req.flush({ id: 1, consecutivo: 3, opClosed: false });
+    expect(navSpy).toHaveBeenCalledWith('/despachos');
+  });
+
   it('POSTea solo las tallas con cantidad y navega a despachos', () => {
     const fixture = crear();
     const cmp = fixture.componentInstance;

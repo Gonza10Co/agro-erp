@@ -59,126 +59,133 @@ export class PtReassignmentService {
     if (toOpId != null && toOpId === fromOpId)
       throw new BadRequestException('El pedido destino tiene que ser otro');
 
+    return this.prisma.$transaction((tx) => this.moveEnTx(tx, fromOpId, toOpId, dto, user.sub, reason));
+  }
+
+  /**
+   * El traslado en sí, dentro de una transacción que ya existe: lo usa el despacho
+   * con escaneo para traer de otro pedido los pares que se cargan y el pedido no tenía
+   * reservados. Sin chequeo de rol (lo hace quien llama) y con el motivo ya validado.
+   */
+  async moveEnTx(tx: any, fromOpId: number, toOpId: number | null, dto: ReleasePtDto, userId: number, reason: string) {
     const { productoConfiguradoId, tallaId } = dto;
     const calidad = dto.calidad as Calidad;
     const opIds = toOpId != null ? [fromOpId, toOpId] : [fromOpId];
 
-    return this.prisma.$transaction(async (tx) => {
-      // Locks en orden canónico (ORDER BY id): primero las OP (su estado se valida acá
-      // adentro, así un despacho o una anulación en paralelo no se cuela entre la
-      // validación y la escritura); luego el saldo de PT, como el amarre de la OP; y
-      // las tallas de las dos OP, para que una reserva concurrente de fabricación no
-      // lea una necesidad a medio cambiar.
-      await tx.$queryRaw`SELECT id FROM "OrdenProduccion" WHERE id IN (${Prisma.join(opIds)}) ORDER BY id FOR UPDATE`;
-      const from = await this.opViva(tx, fromOpId);
-      const to = toOpId != null ? await this.opViva(tx, toOpId) : null;
+    // Locks en orden canónico (ORDER BY id): primero las OP (su estado se valida acá
+    // adentro, así un despacho o una anulación en paralelo no se cuela entre la
+    // validación y la escritura); luego el saldo de PT, como el amarre de la OP; y
+    // las tallas de las dos OP, para que una reserva concurrente de fabricación no
+    // lea una necesidad a medio cambiar.
+    await tx.$queryRaw`SELECT id FROM "OrdenProduccion" WHERE id IN (${Prisma.join(opIds)}) ORDER BY id FOR UPDATE`;
+    const from = await this.opViva(tx, fromOpId);
+    const to = toOpId != null ? await this.opViva(tx, toOpId) : null;
 
-      await tx.$queryRaw`SELECT id FROM "InventarioPT" WHERE "productoConfiguradoId" = ${productoConfiguradoId} AND "tallaId" = ${tallaId} AND "calidad" = ${calidad}::"CalidadPT" ORDER BY id FOR UPDATE`;
-      await tx.$queryRaw`SELECT olt.id FROM "OrdenProduccionLineaTalla" olt JOIN "OrdenProduccionLinea" ol ON ol.id = olt."opLineaId" WHERE ol."opId" IN (${Prisma.join(opIds)}) AND ol."productoConfiguradoId" = ${productoConfiguradoId} AND ol."calidad" = ${calidad}::"CalidadPT" AND olt."tallaId" = ${tallaId} ORDER BY olt.id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "InventarioPT" WHERE "productoConfiguradoId" = ${productoConfiguradoId} AND "tallaId" = ${tallaId} AND "calidad" = ${calidad}::"CalidadPT" ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT olt.id FROM "OrdenProduccionLineaTalla" olt JOIN "OrdenProduccionLinea" ol ON ol.id = olt."opLineaId" WHERE ol."opId" IN (${Prisma.join(opIds)}) AND ol."productoConfiguradoId" = ${productoConfiguradoId} AND ol."calidad" = ${calidad}::"CalidadPT" AND olt."tallaId" = ${tallaId} ORDER BY olt.id FOR UPDATE`;
 
-      const filasA = await this.tallasDe(tx, from.id, productoConfiguradoId, tallaId, calidad);
-      if (filasA.length === 0)
-        throw new BadRequestException(`OP-${from.consecutivo} no tiene ese producto en esa talla y calidad`);
-      if (filasA.every((f: any) => reservedOf(f) === 0))
-        throw new BadRequestException(`OP-${from.consecutivo} no tiene pares reservados de esa talla`);
+    const filasA = await this.tallasDe(tx, from.id, productoConfiguradoId, tallaId, calidad);
+    if (filasA.length === 0)
+      throw new BadRequestException(`OP-${from.consecutivo} no tiene ese producto en esa talla y calidad`);
+    if (filasA.every((f: any) => reservedOf(f) === 0))
+      throw new BadRequestException(`OP-${from.consecutivo} no tiene pares reservados de esa talla`);
 
-      let filasB: any[] = [];
-      if (to) {
-        filasB = await this.tallasDe(tx, to.id, productoConfiguradoId, tallaId, calidad);
-        if (filasB.length === 0)
-          throw new BadRequestException(
-            `OP-${to.consecutivo} no pidió ese producto en esa talla y calidad: no puede recibir esos pares`,
-          );
-      }
-
-      let plan: ReturnType<typeof planMove>;
-      try {
-        plan = planMove(
-          filasA.flatMap((f: any) =>
-            (f.reservas ?? []).map((r: any) => ({
-              reservaId: r.id,
-              opLineaTallaId: f.id,
-              inventarioPTId: r.inventarioPTId,
-              cantidad: r.cantidad,
-              prioridad: r.inventarioPT?.bodega?.prioridad ?? 100,
-            })),
-          ),
-          to ? filasB.map((f: any) => ({ opLineaTallaId: f.id, pending: pendingOf(f) })) : null,
-          dto.quantity,
+    let filasB: any[] = [];
+    if (to) {
+      filasB = await this.tallasDe(tx, to.id, productoConfiguradoId, tallaId, calidad);
+      if (filasB.length === 0)
+        throw new BadRequestException(
+          `OP-${to.consecutivo} no pidió ese producto en esa talla y calidad: no puede recibir esos pares`,
         );
-      } catch (e) {
-        if (e instanceof ReassignmentError) throw new BadRequestException(e.message);
-        throw e;
-      }
+    }
 
-      // 1) A suelta la reserva.
-      const reservaPorId = new Map(filasA.flatMap((f: any) => f.reservas ?? []).map((r: any) => [r.id, r]));
-      for (const t of plan.takes) {
-        const r: any = reservaPorId.get(t.reservaId);
-        if (r.cantidad === t.cantidad) await tx.reservaInventarioPT.delete({ where: { id: t.reservaId } });
-        else await tx.reservaInventarioPT.update({ where: { id: t.reservaId }, data: { cantidad: { decrement: t.cantidad } } });
-      }
+    let plan: ReturnType<typeof planMove>;
+    try {
+      plan = planMove(
+        filasA.flatMap((f: any) =>
+          (f.reservas ?? []).map((r: any) => ({
+            reservaId: r.id,
+            opLineaTallaId: f.id,
+            inventarioPTId: r.inventarioPTId,
+            cantidad: r.cantidad,
+            prioridad: r.inventarioPT?.bodega?.prioridad ?? 100,
+          })),
+        ),
+        to ? filasB.map((f: any) => ({ opLineaTallaId: f.id, pending: pendingOf(f) })) : null,
+        dto.quantity,
+      );
+    } catch (e) {
+      if (e instanceof ReassignmentError) throw new BadRequestException(e.message);
+      throw e;
+    }
 
-      // 2) A queda debiendo: vuelve a programar lo cedido (solo primeras).
-      if (calidad === 'PRIMERA') {
-        const porFila = new Map<number, number>();
-        for (const t of plan.takes) porFila.set(t.opLineaTallaId, (porFila.get(t.opLineaTallaId) ?? 0) + t.cantidad);
-        for (const [id, c] of porFila)
-          await tx.ordenProduccionLineaTalla.update({
-            where: { id },
-            data: { cantAProducir: { increment: c }, reassignedOut: { increment: c } },
-          });
-        // Si la OF de A ya se había cerrado, se reabre: sin esto los pares que debe no
-        // pueden nacer (una OF TERMINADA no nace más pares y la OP no admite otra OF).
-        // Se vuelve a cerrar sola cuando nazca y termine lo que falta (terminarEnTx).
-        await tx.ordenFabricacion.updateMany({
-          where: { opId: from.id, estado: 'TERMINADA' },
-          data: { estado: 'EN_PROCESO' },
+    // 1) A suelta la reserva.
+    const reservaPorId = new Map(filasA.flatMap((f: any) => f.reservas ?? []).map((r: any) => [r.id, r]));
+    for (const t of plan.takes) {
+      const r: any = reservaPorId.get(t.reservaId);
+      if (r.cantidad === t.cantidad) await tx.reservaInventarioPT.delete({ where: { id: t.reservaId } });
+      else await tx.reservaInventarioPT.update({ where: { id: t.reservaId }, data: { cantidad: { decrement: t.cantidad } } });
+    }
+
+    // 2) A queda debiendo: vuelve a programar lo cedido (solo primeras).
+    if (calidad === 'PRIMERA') {
+      const porFila = new Map<number, number>();
+      for (const t of plan.takes) porFila.set(t.opLineaTallaId, (porFila.get(t.opLineaTallaId) ?? 0) + t.cantidad);
+      for (const [id, c] of porFila)
+        await tx.ordenProduccionLineaTalla.update({
+          where: { id },
+          data: { cantAProducir: { increment: c }, reassignedOut: { increment: c } },
         });
-      }
-
-      if (to) {
-        // 3) B toma la reserva sobre la misma fila de inventario.
-        for (const g of plan.gives) {
-          const existente = await tx.reservaInventarioPT.findFirst({
-            where: { opLineaTallaId: g.opLineaTallaId, inventarioPTId: g.inventarioPTId },
-          });
-          if (existente)
-            await tx.reservaInventarioPT.update({ where: { id: existente.id }, data: { cantidad: { increment: g.cantidad } } });
-          else
-            await tx.reservaInventarioPT.create({
-              data: { opLineaTallaId: g.opLineaTallaId, inventarioPTId: g.inventarioPTId, cantidad: g.cantidad },
-            });
-        }
-        // 4) B deja de programar lo que recibió hecho.
-        if (calidad === 'PRIMERA') {
-          const ocupados = await this.ocupadosEnPlanta(tx, to.id, productoConfiguradoId, tallaId);
-          for (const s of planShiftToStock(filasB, ocupados, dto.quantity))
-            await tx.ordenProduccionLineaTalla.update({
-              where: { id: s.id },
-              data: { cantAmarrada: { increment: s.cantidad }, cantAProducir: { decrement: s.cantidad } },
-            });
-        }
-      } else {
-        // Liberar: los pares quedan libres en su bodega.
-        const porInv = new Map<number, number>();
-        for (const t of plan.takes) porInv.set(t.inventarioPTId, (porInv.get(t.inventarioPTId) ?? 0) + t.cantidad);
-        for (const [id, c] of porInv)
-          await tx.inventarioPT.update({ where: { id }, data: { cantReservada: { decrement: c } } });
-      }
-
-      return tx.ptReassignment.create({
-        data: {
-          fromOpId: from.id,
-          toOpId: to?.id ?? null,
-          productoConfiguradoId,
-          tallaId,
-          calidad,
-          quantity: dto.quantity,
-          reason,
-          userId: user.sub,
-        },
+      // Si la OF de A ya se había cerrado, se reabre: sin esto los pares que debe no
+      // pueden nacer (una OF TERMINADA no nace más pares y la OP no admite otra OF).
+      // Se vuelve a cerrar sola cuando nazca y termine lo que falta (terminarEnTx).
+      await tx.ordenFabricacion.updateMany({
+        where: { opId: from.id, estado: 'TERMINADA' },
+        data: { estado: 'EN_PROCESO' },
       });
+    }
+
+    if (to) {
+      // 3) B toma la reserva sobre la misma fila de inventario.
+      for (const g of plan.gives) {
+        const existente = await tx.reservaInventarioPT.findFirst({
+          where: { opLineaTallaId: g.opLineaTallaId, inventarioPTId: g.inventarioPTId },
+        });
+        if (existente)
+          await tx.reservaInventarioPT.update({ where: { id: existente.id }, data: { cantidad: { increment: g.cantidad } } });
+        else
+          await tx.reservaInventarioPT.create({
+            data: { opLineaTallaId: g.opLineaTallaId, inventarioPTId: g.inventarioPTId, cantidad: g.cantidad },
+          });
+      }
+      // 4) B deja de programar lo que recibió hecho.
+      if (calidad === 'PRIMERA') {
+        const ocupados = await this.ocupadosEnPlanta(tx, to.id, productoConfiguradoId, tallaId);
+        for (const s of planShiftToStock(filasB, ocupados, dto.quantity))
+          await tx.ordenProduccionLineaTalla.update({
+            where: { id: s.id },
+            data: { cantAmarrada: { increment: s.cantidad }, cantAProducir: { decrement: s.cantidad } },
+          });
+      }
+    } else {
+      // Liberar: los pares quedan libres en su bodega.
+      const porInv = new Map<number, number>();
+      for (const t of plan.takes) porInv.set(t.inventarioPTId, (porInv.get(t.inventarioPTId) ?? 0) + t.cantidad);
+      for (const [id, c] of porInv)
+        await tx.inventarioPT.update({ where: { id }, data: { cantReservada: { decrement: c } } });
+    }
+
+    return tx.ptReassignment.create({
+      data: {
+        fromOpId: from.id,
+        toOpId: to?.id ?? null,
+        productoConfiguradoId,
+        tallaId,
+        calidad,
+        quantity: dto.quantity,
+        reason,
+        userId,
+      },
     });
   }
 

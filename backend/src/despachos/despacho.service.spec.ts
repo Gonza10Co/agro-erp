@@ -35,9 +35,12 @@ describe('DespachoService', () => {
     movimientoInventario: { createMany: jest.fn() },
     requerimientoCompra: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
     inventarioMaterial: { update: jest.fn() },
+    par: { findMany: jest.fn() },
+    despachoPar: { createMany: jest.fn() },
   };
   prisma.$transaction = jest.fn((cb: any) => cb(prisma));
-  const service = new DespachoService(prisma);
+  const reasignacion: any = { moveEnTx: jest.fn() };
+  const service = new DespachoService(prisma, reasignacion);
   const gerente = { sub: 3, role: 'GERENTE' };
   const operario = { sub: 4, role: 'OPERARIO' };
   beforeEach(() => {
@@ -395,6 +398,90 @@ describe('DespachoService', () => {
         where: { id: 50 },
         data: { cantReservada: { decrement: 2 } },
       });
+    });
+  });
+
+  describe('despacho con escaneo (JP, 2026-12-03)', () => {
+    const parDe = (n: number, over: any = {}) => ({
+      id: 500 + n, codigo: `OF6-${n}`, productoConfiguradoId: 7, tallaId: 10, calidad: 'PRIMERA',
+      estado: 'TERMINADO', celulaActual: 'PT', despachoPar: null, ...over,
+    });
+    // Pedido de 20 de una talla, con `reservado` ya en bodega y nada despachado.
+    function opEscaneo(reservado: number) {
+      const op = opBase({ estado: 'EN_PRODUCCION' });
+      Object.assign(op.lineas[0].tallas[0], { cantAmarrada: 0, cantAProducir: 20, dispatched: 0 });
+      op.lineas[0].tallas[0].reservas[0].cantidad = reservado;
+      return op;
+    }
+    beforeEach(() => {
+      prisma.$queryRawUnsafe.mockResolvedValue([{ v: 8n }]);
+      prisma.despacho.create.mockResolvedValue({ id: 9, consecutivo: 8 });
+      prisma.ordenProduccionLineaTalla.findMany.mockResolvedValue([
+        { id: 30, cantAmarrada: 0, cantAProducir: 20, reassignedOut: 0, dispatched: 5 },
+      ]);
+    });
+
+    it('los pares escaneados definen lo que sale y quedan atados al despacho', async () => {
+      prisma.ordenProduccion.findUnique.mockResolvedValue(opEscaneo(12));
+      prisma.par.findMany.mockResolvedValue([parDe(1), parDe(2), parDe(3)]);
+      await service.despachar({ opId: 1, parCodes: ['of6-1', 'OF6-2', ' OF6-3 '] }, operario);
+      expect(prisma.par.findMany.mock.calls[0][0].where).toEqual({ codigo: { in: ['OF6-1', 'OF6-2', 'OF6-3'] } });
+      expect(prisma.ordenProduccionLineaTalla.update).toHaveBeenCalledWith({
+        where: { id: 30 },
+        data: { dispatched: { increment: 3 } },
+      });
+      expect(prisma.despachoPar.createMany).toHaveBeenCalledWith({
+        data: [
+          { despachoId: 9, parId: 501 },
+          { despachoId: 9, parId: 502 },
+          { despachoId: 9, parId: 503 },
+        ],
+      });
+      expect(reasignacion.moveEnTx).not.toHaveBeenCalled();
+    });
+
+    it('lo escaneado que el pedido no tenía reservado se trae del pedido que lo tenía, en la misma transacción', async () => {
+      prisma.ordenProduccion.findUnique
+        .mockResolvedValueOnce(opEscaneo(3)) // lectura inicial: solo 3 reservados
+        .mockResolvedValueOnce({ estado: 'EN_PRODUCCION' }) // chequeo después del lock
+        .mockResolvedValueOnce(opEscaneo(5)); // releída después del traslado
+      prisma.par.findMany.mockResolvedValue([parDe(1), parDe(2), parDe(3), parDe(4), parDe(5)]);
+      prisma.reservaInventarioPT.findMany.mockResolvedValueOnce([
+        { cantidad: 40, opLineaTalla: { opLinea: { op: { id: 77, oc: { paraStock: true } } } } },
+      ]);
+      await service.despachar({ opId: 1, parCodes: ['OF6-1', 'OF6-2', 'OF6-3', 'OF6-4', 'OF6-5'] }, operario);
+      expect(reasignacion.moveEnTx).toHaveBeenCalledTimes(1);
+      const args = reasignacion.moveEnTx.mock.calls[0];
+      expect(args[1]).toBe(77); // de la OP que los tenía
+      expect(args[2]).toBe(1); // a la OP que despacha
+      expect(args[3]).toEqual(expect.objectContaining({ productoConfiguradoId: 7, tallaId: 10, calidad: 'PRIMERA', quantity: 2 }));
+      expect(args[5]).toMatch(/Traslado automático al despachar DSP-8/);
+      expect(prisma.despachoPar.createMany.mock.calls[0][0].data).toHaveLength(5);
+    });
+
+    it('400 si no hay otro pedido con pares reservados para completar lo escaneado', async () => {
+      prisma.ordenProduccion.findUnique.mockResolvedValue(opEscaneo(3));
+      prisma.par.findMany.mockResolvedValue([parDe(1), parDe(2), parDe(3), parDe(4)]);
+      prisma.reservaInventarioPT.findMany.mockResolvedValueOnce([]);
+      await expect(
+        service.despachar({ opId: 1, parCodes: ['OF6-1', 'OF6-2', 'OF6-3', 'OF6-4'] }, operario),
+      ).rejects.toThrow(/no hay otros pedidos/);
+      expect(prisma.despacho.create).not.toHaveBeenCalled();
+    });
+
+    it('400 si un código no existe, o si vienen cantidades y códigos a la vez', async () => {
+      prisma.ordenProduccion.findUnique.mockResolvedValue(opEscaneo(12));
+      prisma.par.findMany.mockResolvedValue([parDe(1)]);
+      await expect(service.despachar({ opId: 1, parCodes: ['OF6-1', 'OF6-9'] }, operario)).rejects.toThrow(/OF6-9/);
+      await expect(
+        service.despachar({ opId: 1, parCodes: ['OF6-1'], lines: [{ opLineaTallaId: 30, quantity: 1 }] }, operario),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('400 si un par ya salió en otro despacho', async () => {
+      prisma.ordenProduccion.findUnique.mockResolvedValue(opEscaneo(12));
+      prisma.par.findMany.mockResolvedValue([parDe(1, { despachoPar: { id: 4 } })]);
+      await expect(service.despachar({ opId: 1, parCodes: ['OF6-1'] }, operario)).rejects.toThrow(/ya salió/);
     });
   });
 });
