@@ -461,7 +461,7 @@ export class OcService {
       orderBy: { consecutivo: 'asc' },
       include: {
         cliente: { select: { nit: true, nombre: true } },
-        sedeEntrega: { select: { nombre: true, ciudad: true } },
+        sedeEntrega: { select: { nombre: true, ciudad: true, direccion: true } },
         linea: { select: { nombre: true } },
         lineas: {
           orderBy: { id: 'asc' },

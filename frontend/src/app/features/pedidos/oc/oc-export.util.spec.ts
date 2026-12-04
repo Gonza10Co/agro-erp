@@ -12,7 +12,7 @@ const pedido: FilaPedidoExport = {
   totalPares: 50, deBodega: 5, aProducir: 45, despachados: 0, entregas: 2, pendientes: 50, valor: 2150000,
 };
 const talla: FilaPedidoTallaExport = {
-  ...comun, referencia: '101', marca: 'PODEROSA', producto: 'PODEROSA · Con puntera', codigo: 'PC-5', calidad: 'SEGUNDA',
+  ...comun, sede: 'Principal', ciudadEntrega: 'Bogotá', direccionEntrega: 'Cra 10 # 20-30', referencia: '101', marca: 'PODEROSA', producto: 'PODEROSA · Con puntera', codigo: 'PC-5', calidad: 'SEGUNDA',
   talla: 40, cantidad: 20, deBodega: 5, aProducir: 15, despachados: 0, pendientes: 20, precioUnitario: 43000, valor: 860000,
 };
 const datos: PedidosExport = {
@@ -23,6 +23,14 @@ const datos: PedidosExport = {
 const valores = (fila: any[]) => fila.map((c) => (c !== null && typeof c === 'object' ? c.v : c));
 
 describe('oc-export.util', () => {
+  it('la hoja por talla trae sede, ciudad y dirección de entrega para agrupar por ciudad', () => {
+    const [, t] = hojasPedidos(datos);
+    const ft = Object.fromEntries(COLUMNAS_TALLAS.map((c, i) => [c, valores(t.filas[1])[i]]));
+    expect(ft['Ciudad entrega']).toBe('Bogotá');
+    expect(ft['Dirección entrega']).toBe('Cra 10 # 20-30');
+    expect(ft['Sede']).toBe('Principal');
+  });
+
   it('arma dos hojas planas: una fila de encabezados y una fila por registro', () => {
     const [p, t] = hojasPedidos(datos);
     expect(p.nombre).toBe('Pedidos');
