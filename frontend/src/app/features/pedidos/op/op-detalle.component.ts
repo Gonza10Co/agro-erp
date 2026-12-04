@@ -15,7 +15,7 @@ import { puedeEditar, puedeVerSeccion } from '../../../core/auth/modulos';
 import { badgeOP } from '../oc/estado-badge';
 import {
   resumenAmarre, filasPorTalla, filasPorBodega, despachadoTotal, reservadoTotal,
-  filasDespacho, despachoCierraOP, FilaDespacho,
+  filasDespacho, filasEscaneo, despachoCierraOP, FilaDespacho,
 } from './amarre-view';
 import { PtReassignmentPanelComponent } from './pt-reassignment-panel.component';
 import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
@@ -127,7 +127,7 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
               <table class="data desp-table">
                 <thead><tr><th>Producto</th><th>Talla</th><th class="num">Ya despachado</th><th class="num">Por despachar</th><th class="num">En bodega</th><th class="num">{{ modoEscaneo() ? 'Sin código' : 'A despachar' }}</th></tr></thead>
                 <tbody>
-                  @for (f of filasDesp(); track f.opLineaTallaId) {
+                  @for (f of filasTabla(); track f.opLineaTallaId) {
                     <tr>
                       <td>{{ f.producto }}@if (f.calidad === 'SEGUNDA') { <span class="badge badge-accent">segunda</span> }</td>
                       <td class="cell-mono">{{ f.talla }}</td>
@@ -135,7 +135,7 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
                       <td class="num cell-mono">{{ f.porDespachar | number:'1.0-0' }}</td>
                       <td class="num cell-mono">{{ f.reservado | number:'1.0-0' }}</td>
                       <td class="num">
-                        <input class="cb-input desp-input" type="number" min="0" [max]="f.reservado" step="1"
+                        <input class="cb-input desp-input" type="number" min="0" [max]="modoEscaneo() ? f.porDespachar : f.reservado" step="1"
                           [attr.aria-label]="'Pares a despachar de la talla ' + f.talla"
                           [ngModel]="cantidades()[f.opLineaTallaId]" (ngModelChange)="setCantidad(f, $event)" />
                       </td>
@@ -460,6 +460,8 @@ export class OpDetalleComponent implements OnInit {
   despachoAbierto = signal(false);
   cantidades = signal<Record<number, number>>({});
   filasDesp = computed(() => { const o = this.op(); return o ? filasDespacho(o) : []; });
+  /** Con escaneo, también las tallas sin nada en bodega para este pedido (los pares pueden venir de otro). */
+  filasTabla = computed(() => { const o = this.op(); return o ? (this.modoEscaneo() ? filasEscaneo(o) : filasDespacho(o)) : []; });
   totalDespacho = computed(() =>
     this.escaneados().length + Object.values(this.cantidades()).reduce((a, c) => a + (Number(c) || 0), 0));
 
@@ -489,9 +491,11 @@ export class OpDetalleComponent implements OnInit {
     // Sin códigos vuelve el despacho de siempre: todo lo reservado.
     if (this.escaneados().length === 0) this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, f.reservado])));
   }
-  despachoInvalido = computed(() => this.filasDesp().some((f) => {
-    const c = this.cantidades()[f.opLineaTallaId];
-    return !Number.isInteger(c) || c < 0 || c > f.reservado;
+  despachoInvalido = computed(() => this.filasTabla().some((f) => {
+    // Con escaneo, una talla que no se tocó no tiene cantidad: es 0. El tope es lo que le
+    // falta al pedido (los pares pueden venir de otro pedido); sin escaneo, lo que hay en bodega.
+    const c = this.modoEscaneo() ? (this.cantidades()[f.opLineaTallaId] ?? 0) : this.cantidades()[f.opLineaTallaId];
+    return !Number.isInteger(c) || c < 0 || c > (this.modoEscaneo() ? f.porDespachar : f.reservado);
   }));
   cierraOP = computed(() => { const o = this.op(); return !!o && despachoCierraOP(o, this.cantidades()); });
 

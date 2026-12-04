@@ -169,6 +169,28 @@ describe('OpDetalleComponent — despacho parcial', () => {
     req.flush({ id: 1, consecutivo: 3, opClosed: false });
   });
 
+  it('con escaneo la tabla muestra también las tallas sin nada en bodega y deja anotar pares sin código', () => {
+    const cmp = crear().componentInstance;
+    spyOn(TestBed.inject(Router), 'navigateByUrl');
+    const op = opBodega();
+    op.lineas[0].tallas.push({ id: 31, tallaId: 43, cantPedida: 4, cantAmarrada: 0, cantAProducir: 4, dispatched: 0,
+      talla: { id: 43, valor: 43 }, reservas: [] });
+    cmp.op.set(op);
+    cmp.abrirDespacho();
+    expect(cmp.filasTabla().map((f) => f.talla)).toEqual([40]); // sin escanear: solo lo que hay en bodega
+    cmp.codigoEscaneo.set('OF6-1'); cmp.agregarCodigo();
+    expect(cmp.filasTabla().map((f) => f.talla)).toEqual([40, 43]);
+    cmp.setCantidad(cmp.filasTabla()[1], 4);
+    expect(cmp.despachoInvalido()).toBe(false);
+    cmp.setCantidad(cmp.filasTabla()[1], 5); // más de lo que le falta al pedido
+    expect(cmp.despachoInvalido()).toBe(true);
+    cmp.setCantidad(cmp.filasTabla()[1], 4);
+    cmp.despachar();
+    const req = http.expectOne('http://localhost:3001/despachos');
+    expect(req.request.body).toEqual({ opId: 7, parCodes: ['OF6-0001'], lines: [{ opLineaTallaId: 31, quantity: 4 }] });
+    req.flush({ id: 1, consecutivo: 3, opClosed: false });
+  });
+
   it('con pares escaneados POSTea los códigos (sin cantidades) y navega a despachos', () => {
     const cmp = crear().componentInstance;
     const navSpy = spyOn(TestBed.inject(Router), 'navigateByUrl');

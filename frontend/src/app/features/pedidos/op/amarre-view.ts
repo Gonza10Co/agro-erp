@@ -129,6 +129,31 @@ export function filasDespacho(op: OrdenProduccion): FilaDespacho[] {
   return filas.sort((a, b) => a.producto.localeCompare(b.producto) || a.calidad.localeCompare(b.calidad) || a.talla - b.talla);
 }
 
+/**
+ * Tallas a las que todavía les falta por despachar, tengan o no pares reservados. Con el
+ * despacho escaneado una talla sin nada en bodega para este pedido también puede salir
+ * (los pares pueden estar reservados en otro pedido y se pasan solos).
+ */
+export function filasEscaneo(op: OrdenProduccion): FilaDespacho[] {
+  const filas: FilaDespacho[] = [];
+  for (const l of op.lineas ?? []) {
+    for (const t of l.tallas ?? []) {
+      const porDespachar = Math.max(necesidad(t) - (t.dispatched ?? 0), 0);
+      if (porDespachar <= 0) continue;
+      filas.push({
+        opLineaTallaId: t.id,
+        producto: l.productoConfigurado?.nombreComercial ?? `Producto ${l.productoConfiguradoId}`,
+        calidad: l.calidad ?? 'PRIMERA',
+        talla: t.talla?.valor ?? t.tallaId,
+        porDespachar,
+        reservado: reservadoDe(t),
+        despachado: t.dispatched ?? 0,
+      });
+    }
+  }
+  return filas.sort((a, b) => a.producto.localeCompare(b.producto) || a.calidad.localeCompare(b.calidad) || a.talla - b.talla);
+}
+
 /** ¿Con estas cantidades (opLineaTallaId → pares) sale todo lo que la OP debe? Así decide el backend si la cierra. */
 export function despachoCierraOP(op: OrdenProduccion, cantidades: Record<number, number>): boolean {
   return tallas(op).every((t) => (t.dispatched ?? 0) + (cantidades[t.id] ?? 0) >= necesidad(t));
