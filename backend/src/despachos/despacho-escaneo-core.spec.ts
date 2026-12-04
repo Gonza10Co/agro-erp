@@ -44,6 +44,15 @@ describe('planEscaneo', () => {
     );
   });
 
+  it('suma los pares sin código de la misma talla a los escaneados', () => {
+    const r = planEscaneo([par(1)], [talla({ reservado: 3 })], [{ opLineaTallaId: 70, quantity: 2 }]);
+    expect(r.lines).toEqual([{ opLineaTallaId: 70, quantity: 3 }]);
+    expect(r.faltantes).toEqual([]);
+    const f = planEscaneo([par(1)], [talla({ reservado: 1 })], [{ opLineaTallaId: 70, quantity: 3 }]);
+    expect(f.faltantes[0].faltan).toBe(3);
+    expect(() => planEscaneo([par(1)], [talla()], [{ opLineaTallaId: 99, quantity: 1 }])).toThrow(/no pertenece/);
+  });
+
   it('exige al menos un par', () => {
     expect(() => planEscaneo([], [talla()])).toThrow(/al menos un par/);
   });

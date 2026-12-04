@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { PedidosApi } from '../../../core/api/pedidos.api';
 import { DespacharParams, OrdenProduccion } from '../../../core/api/models/pedidos.models';
+import { normalizarCodigoPar } from '../../fabricacion/codigo-par';
 import { DespachosApi } from '../../../core/api/despachos.api';
 import { ComprasApi } from '../../../core/api/compras.api';
 import { RequerimientoResumen } from '../../../core/api/models/compras.models';
@@ -121,9 +122,10 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
                 }
               </ul>
             }
-            <div class="table-scroll" [hidden]="modoEscaneo()">
+            @if (modoEscaneo()) { <p class="cell-sub" style="margin-top:var(--sp-2)">Si además sale algún par sin código (inventario sin etiqueta), anótalo por talla:</p> }
+            <div class="table-scroll">
               <table class="data desp-table">
-                <thead><tr><th>Producto</th><th>Talla</th><th class="num">Ya despachado</th><th class="num">Por despachar</th><th class="num">En bodega</th><th class="num">A despachar</th></tr></thead>
+                <thead><tr><th>Producto</th><th>Talla</th><th class="num">Ya despachado</th><th class="num">Por despachar</th><th class="num">En bodega</th><th class="num">{{ modoEscaneo() ? 'Sin código' : 'A despachar' }}</th></tr></thead>
                 <tbody>
                   @for (f of filasDesp(); track f.opLineaTallaId) {
                     <tr>
@@ -147,7 +149,7 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
               <div>
                 <b>{{ totalDespacho() | number:'1.0-0' }} pares</b>
                 @if (modoEscaneo()) {
-                  <span class="cell-sub"> · escaneados; los que este pedido no tenía en bodega se traen de otro pedido</span>
+                  <span class="cell-sub"> · {{ escaneados().length }} escaneados; los que este pedido no tenía en bodega se traen de otro pedido</span>
                 } @else if (despachoInvalido()) {
                   <span style="color:var(--error)"> · cada talla va de 0 a lo que hay en bodega</span>
                 } @else if (cierraOP()) {
@@ -158,7 +160,7 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
               </div>
               <div style="display:flex;gap:var(--sp-2)">
                 <button class="btn btn-secondary" type="button" [disabled]="accion()" (click)="cerrarDespacho()">Cancelar</button>
-                <button class="btn btn-primary" type="button" [class.is-loading]="accion()" [disabled]="accion() || (!modoEscaneo() && (despachoInvalido() || totalDespacho() === 0))" (click)="despachar()">Confirmar despacho</button>
+                <button class="btn btn-primary" type="button" [class.is-loading]="accion()" [disabled]="accion() || despachoInvalido() || totalDespacho() === 0" (click)="despachar()">Confirmar despacho</button>
               </div>
             </div>
           </div></div>
@@ -459,7 +461,7 @@ export class OpDetalleComponent implements OnInit {
   cantidades = signal<Record<number, number>>({});
   filasDesp = computed(() => { const o = this.op(); return o ? filasDespacho(o) : []; });
   totalDespacho = computed(() =>
-    this.modoEscaneo() ? this.escaneados().length : Object.values(this.cantidades()).reduce((a, c) => a + (Number(c) || 0), 0));
+    this.escaneados().length + Object.values(this.cantidades()).reduce((a, c) => a + (Number(c) || 0), 0));
 
   // Despacho con escaneo (JP, 2026-12-03): los códigos escaneados reemplazan a las cantidades.
   escaneados = signal<string[]>([]);
@@ -470,16 +472,22 @@ export class OpDetalleComponent implements OnInit {
   puedeEscanear = computed(() => { const o = this.op(); return !!o && (o.estado === 'AMARRADA' || o.estado === 'EN_PRODUCCION'); });
 
   agregarCodigo(): void {
-    const c = this.codigoEscaneo().trim().toUpperCase();
+    // La pistola teclea según el idioma del teclado: el guion puede llegar como `'`.
+    const c = normalizarCodigoPar(this.codigoEscaneo());
     if (!c) return;
     this.codigoEscaneo.set('');
     if (this.escaneados().includes(c)) { this.errorEscaneo.set(`El par ${c} ya está en la lista`); return; }
     this.errorEscaneo.set('');
+    // Al empezar a escanear, lo precargado por cantidad se apaga: salen los escaneados y,
+    // si hace falta, lo que se anote aparte como "sin código".
+    if (this.escaneados().length === 0) this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, 0])));
     this.escaneados.update((l) => [...l, c]);
   }
 
   quitarCodigo(c: string): void {
     this.escaneados.update((l) => l.filter((x) => x !== c));
+    // Sin códigos vuelve el despacho de siempre: todo lo reservado.
+    if (this.escaneados().length === 0) this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, f.reservado])));
   }
   despachoInvalido = computed(() => this.filasDesp().some((f) => {
     const c = this.cantidades()[f.opLineaTallaId];
@@ -541,12 +549,13 @@ export class OpDetalleComponent implements OnInit {
     this.accion.set(true); this.error.set('');
     const body: DespacharParams = autorizar ? { opId: o.id, autorizar: true, motivo: this.motivo() } : { opId: o.id };
     // Con el formulario abierto viajan las cantidades por talla (las en cero no salen).
-    if (this.despachoAbierto() && this.modoEscaneo()) {
-      body.parCodes = this.escaneados();
-    } else if (this.despachoAbierto()) {
-      body.lines = Object.entries(this.cantidades())
+    if (this.despachoAbierto()) {
+      if (this.modoEscaneo()) body.parCodes = this.escaneados();
+      const lines = Object.entries(this.cantidades())
         .map(([id, q]) => ({ opLineaTallaId: Number(id), quantity: Number(q) }))
         .filter((l) => l.quantity > 0);
+      // Con códigos, las cantidades son los pares sin código y pueden no haber ninguno.
+      if (!this.modoEscaneo() || lines.length > 0) body.lines = lines;
     }
     this.despachosApi.despachar(body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => { this.accion.set(false); this.router.navigateByUrl('/despachos'); },

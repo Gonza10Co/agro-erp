@@ -46,8 +46,8 @@ export class DespacharDto {
 
   /**
    * Despacho con escaneo: los códigos de los pares que de verdad se cargan. Definen qué
-   * sale (por talla); lo que el pedido no tenía reservado se trae de otro pedido. No va
-   * junto con `lines`.
+   * sale (por talla); lo que el pedido no tenía reservado se trae de otro pedido. Con
+   * `lines` a la vez, esas cantidades son pares SIN código que salen en el mismo despacho.
    */
   @IsOptional()
   @IsArray()

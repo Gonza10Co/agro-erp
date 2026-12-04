@@ -139,16 +139,34 @@ describe('OpDetalleComponent — despacho parcial', () => {
     const cmp = crear().componentInstance;
     cmp.op.set(opBodega());
     cmp.abrirDespacho();
-    cmp.codigoEscaneo.set(' of6-1 ');
+    cmp.codigoEscaneo.set(" of6'1038 "); // la pistola con teclado latino teclea ' en vez de -
     cmp.agregarCodigo();
-    cmp.codigoEscaneo.set('OF6-1');
+    cmp.codigoEscaneo.set('OF6-1038');
     cmp.agregarCodigo();
-    expect(cmp.escaneados()).toEqual(['OF6-1']);
+    expect(cmp.escaneados()).toEqual(['OF6-1038']);
     expect(cmp.errorEscaneo()).toMatch(/ya está en la lista/);
     expect(cmp.modoEscaneo()).toBe(true);
+    // Lo precargado por cantidad se apaga: sale solo lo escaneado.
+    expect(cmp.cantidades()).toEqual({ 30: 0 });
     expect(cmp.totalDespacho()).toBe(1);
-    cmp.quitarCodigo('OF6-1');
+    cmp.quitarCodigo('OF6-1038');
     expect(cmp.modoEscaneo()).toBe(false);
+    // Sin códigos vuelve el despacho de siempre.
+    expect(cmp.cantidades()).toEqual({ 30: 12 });
+  });
+
+  it('unos pares con código y otros sin código viajan juntos: los códigos y las cantidades sin código', () => {
+    const cmp = crear().componentInstance;
+    spyOn(TestBed.inject(Router), 'navigateByUrl');
+    cmp.op.set(opBodega());
+    cmp.abrirDespacho();
+    cmp.codigoEscaneo.set('OF6-1'); cmp.agregarCodigo();
+    cmp.setCantidad(cmp.filasDesp()[0], 4);
+    expect(cmp.totalDespacho()).toBe(5);
+    cmp.despachar();
+    const req = http.expectOne('http://localhost:3001/despachos');
+    expect(req.request.body).toEqual({ opId: 7, parCodes: ['OF6-0001'], lines: [{ opLineaTallaId: 30, quantity: 4 }] });
+    req.flush({ id: 1, consecutivo: 3, opClosed: false });
   });
 
   it('con pares escaneados POSTea los códigos (sin cantidades) y navega a despachos', () => {
@@ -159,7 +177,7 @@ describe('OpDetalleComponent — despacho parcial', () => {
     for (const c of ['OF6-1', 'OF6-2']) { cmp.codigoEscaneo.set(c); cmp.agregarCodigo(); }
     cmp.despachar();
     const req = http.expectOne('http://localhost:3001/despachos');
-    expect(req.request.body).toEqual({ opId: 7, parCodes: ['OF6-1', 'OF6-2'] });
+    expect(req.request.body).toEqual({ opId: 7, parCodes: ['OF6-0001', 'OF6-0002'] });
     req.flush({ id: 1, consecutivo: 3, opClosed: false });
     expect(navSpy).toHaveBeenCalledWith('/despachos');
   });
