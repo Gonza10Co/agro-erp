@@ -161,7 +161,7 @@ export class DespachoService {
     // La pistola teclea según el idioma del teclado: el guion puede llegar como `'`.
     const codigos = [...new Set((dto.parCodes ?? []).map((c) => normalizarCodigoPar(c)).filter(Boolean))];
     let escaneo: { pares: any[]; plan: PlanEscaneo } | null = null;
-    if (dto.parCodes?.length) {
+    if (dto.parCodes) {
       if (codigos.length !== dto.parCodes.length) throw new BadRequestException('Hay códigos de par repetidos en el despacho');
       escaneo = await this.planearEscaneo(op, codigos, dto.lines ?? []);
     }

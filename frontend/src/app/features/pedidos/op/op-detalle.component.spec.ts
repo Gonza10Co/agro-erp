@@ -191,6 +191,29 @@ describe('OpDetalleComponent — despacho parcial', () => {
     req.flush({ id: 1, consecutivo: 3, opClosed: false });
   });
 
+  it('todo sin código: se entra al modo a mano sin escanear nada, aparece la talla 43 y se conserva lo anotado', () => {
+    const cmp = crear().componentInstance;
+    spyOn(TestBed.inject(Router), 'navigateByUrl');
+    const op = opBodega();
+    op.lineas[0].tallas.push({ id: 31, tallaId: 43, cantPedida: 2, cantAmarrada: 0, cantAProducir: 2, dispatched: 0,
+      talla: { id: 43, valor: 43 }, reservas: [] });
+    cmp.op.set(op);
+    cmp.abrirDespacho();
+    cmp.anotarSinCodigo();
+    expect(cmp.modoEscaneo()).toBe(true);
+    expect(cmp.filasTabla().map((f) => f.talla)).toEqual([40, 43]);
+    cmp.setCantidad(cmp.filasTabla()[1], 2);
+    // escanear un par y quitarlo no borra lo anotado a mano
+    cmp.codigoEscaneo.set('OF6-1'); cmp.agregarCodigo();
+    cmp.quitarCodigo('OF6-0001');
+    expect(cmp.modoEscaneo()).toBe(true);
+    expect(cmp.cantidades()[31]).toBe(2);
+    cmp.despachar();
+    const req = http.expectOne('http://localhost:3001/despachos');
+    expect(req.request.body).toEqual({ opId: 7, parCodes: [], lines: [{ opLineaTallaId: 31, quantity: 2 }] });
+    req.flush({ id: 1, consecutivo: 3, opClosed: false });
+  });
+
   it('con pares escaneados POSTea los códigos (sin cantidades) y navega a despachos', () => {
     const cmp = crear().componentInstance;
     const navSpy = spyOn(TestBed.inject(Router), 'navigateByUrl');

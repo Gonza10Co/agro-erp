@@ -122,7 +122,13 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
                 }
               </ul>
             }
-            @if (modoEscaneo()) { <p class="cell-sub" style="margin-top:var(--sp-2)">Si además sale algún par sin código (inventario sin etiqueta), anótalo por talla:</p> }
+            @if (!modoEscaneo()) {
+              <p class="cell-sub" style="margin-top:var(--sp-2)">¿Los pares no tienen código? <button class="btn btn-ghost btn-sm" type="button" (click)="anotarSinCodigo()">Anotar pares sin código por talla</button></p>
+            } @else {
+              <p class="cell-sub" style="margin-top:var(--sp-2)">Si además sale algún par sin código (inventario sin etiqueta), anótalo por talla:
+                @if (sinCodigoManual() && escaneados().length === 0) { <button class="btn btn-ghost btn-sm" type="button" (click)="volverALoReservado()">Volver a despachar lo reservado</button> }
+              </p>
+            }
             <div class="table-scroll">
               <table class="data desp-table">
                 <thead><tr><th>Producto</th><th>Talla</th><th class="num">Ya despachado</th><th class="num">Por despachar</th><th class="num">En bodega</th><th class="num">{{ modoEscaneo() ? 'Sin código' : 'A despachar' }}</th></tr></thead>
@@ -469,7 +475,18 @@ export class OpDetalleComponent implements OnInit {
   escaneados = signal<string[]>([]);
   codigoEscaneo = signal('');
   errorEscaneo = signal('');
-  modoEscaneo = computed(() => this.escaneados().length > 0);
+  /** JP, 2026-12-05: si todo el pedido va sin código no hay un primer par que escanear; se entra al modo a mano. */
+  sinCodigoManual = signal(false);
+  modoEscaneo = computed(() => this.escaneados().length > 0 || this.sinCodigoManual());
+
+  anotarSinCodigo(): void {
+    this.sinCodigoManual.set(true);
+    this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, 0])));
+  }
+  volverALoReservado(): void {
+    this.sinCodigoManual.set(false);
+    this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, f.reservado])));
+  }
   /** Se puede despachar escaneando aunque el pedido no tenga nada reservado: los pares pueden estar en otro pedido. */
   puedeEscanear = computed(() => { const o = this.op(); return !!o && (o.estado === 'AMARRADA' || o.estado === 'EN_PRODUCCION'); });
 
@@ -482,14 +499,14 @@ export class OpDetalleComponent implements OnInit {
     this.errorEscaneo.set('');
     // Al empezar a escanear, lo precargado por cantidad se apaga: salen los escaneados y,
     // si hace falta, lo que se anote aparte como "sin código".
-    if (this.escaneados().length === 0) this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, 0])));
+    if (this.escaneados().length === 0 && !this.sinCodigoManual()) this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, 0])));
     this.escaneados.update((l) => [...l, c]);
   }
 
   quitarCodigo(c: string): void {
     this.escaneados.update((l) => l.filter((x) => x !== c));
-    // Sin códigos vuelve el despacho de siempre: todo lo reservado.
-    if (this.escaneados().length === 0) this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, f.reservado])));
+    // Sin códigos vuelve el despacho de siempre: todo lo reservado (salvo que se esté anotando a mano lo sin código: eso se conserva).
+    if (this.escaneados().length === 0 && !this.sinCodigoManual()) this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, f.reservado])));
   }
   despachoInvalido = computed(() => this.filasTabla().some((f) => {
     // Con escaneo, una talla que no se tocó no tiene cantidad: es 0. El tope es lo que le
@@ -506,12 +523,12 @@ export class OpDetalleComponent implements OnInit {
     this.cantidades.set(c);
     this.error.set('');
     this.carteraBloqueada.set(false);
-    this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set('');
+    this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set(''); this.sinCodigoManual.set(false);
     this.despachoAbierto.set(true);
   }
 
   cerrarDespacho(): void {
-    this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set('');
+    this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set(''); this.sinCodigoManual.set(false);
     this.despachoAbierto.set(false);
     this.carteraBloqueada.set(false);
     this.error.set('');
@@ -554,7 +571,7 @@ export class OpDetalleComponent implements OnInit {
     const body: DespacharParams = autorizar ? { opId: o.id, autorizar: true, motivo: this.motivo() } : { opId: o.id };
     // Con el formulario abierto viajan las cantidades por talla (las en cero no salen).
     if (this.despachoAbierto()) {
-      if (this.modoEscaneo()) body.parCodes = this.escaneados();
+      if (this.modoEscaneo()) body.parCodes = [...this.escaneados()];
       const lines = Object.entries(this.cantidades())
         .map(([id, q]) => ({ opLineaTallaId: Number(id), quantity: Number(q) }))
         .filter((l) => l.quantity > 0);
