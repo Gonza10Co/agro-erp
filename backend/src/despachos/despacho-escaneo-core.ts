@@ -62,8 +62,6 @@ export function planEscaneo(
   tallas: TallaDelPedido[],
   sinCodigo: { opLineaTallaId: number; quantity: number }[] = [],
 ): PlanEscaneo {
-  if (pares.length === 0) throw new EscaneoError('Escanea al menos un par para despachar');
-
   const vistos = new Set<string>();
   for (const p of pares) {
     if (vistos.has(p.codigo)) throw new EscaneoError(`El par ${p.codigo} está repetido en el despacho`);
@@ -96,6 +94,8 @@ export function planEscaneo(
       throw new EscaneoError('Una de las tallas no pertenece a este pedido');
     cuenta.set(l.opLineaTallaId, (cuenta.get(l.opLineaTallaId) ?? 0) + l.quantity);
   }
+
+  if (cuenta.size === 0) throw new EscaneoError('Escanea al menos un par, o anota pares sin código, para despachar');
 
   const lines: PlanEscaneo['lines'] = [];
   const faltantes: Faltante[] = [];

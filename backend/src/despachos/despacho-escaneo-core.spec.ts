@@ -53,7 +53,15 @@ describe('planEscaneo', () => {
     expect(() => planEscaneo([par(1)], [talla()], [{ opLineaTallaId: 99, quantity: 1 }])).toThrow(/no pertenece/);
   });
 
-  it('exige al menos un par', () => {
+  it('exige al menos un par o una cantidad sin código', () => {
     expect(() => planEscaneo([], [talla()])).toThrow(/al menos un par/);
+    expect(() => planEscaneo([], [talla()], [{ opLineaTallaId: 70, quantity: 0 }])).toThrow(/al menos un par/);
+  });
+
+  it('todo sin código: sin ningún par escaneado, trae de otro pedido lo que no está reservado', () => {
+    const r = planEscaneo([], [talla({ reservado: 0 })], [{ opLineaTallaId: 70, quantity: 2 }]);
+    expect(r.lines).toEqual([{ opLineaTallaId: 70, quantity: 2 }]);
+    expect(r.faltantes[0].faltan).toBe(2);
+    expect(r.asignacion).toEqual([]);
   });
 });

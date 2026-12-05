@@ -48,10 +48,11 @@ export class DespacharDto {
    * Despacho con escaneo: los códigos de los pares que de verdad se cargan. Definen qué
    * sale (por talla); lo que el pedido no tenía reservado se trae de otro pedido. Con
    * `lines` a la vez, esas cantidades son pares SIN código que salen en el mismo despacho.
+   * `parCodes: []` con `lines` = todo el despacho va sin código (igual se traen de otro pedido
+   * los pares que a este le falten en bodega).
    */
   @IsOptional()
   @IsArray()
-  @ArrayMinSize(1)
   @IsString({ each: true })
   parCodes?: string[];
 }
