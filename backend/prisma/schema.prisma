@@ -153,6 +153,7 @@ model Talla {
   opLineasTalla       OrdenProduccionLineaTalla[]
   inventarioPT        InventarioPT[]
   lineasDespacho      DespachoLinea[]
+  packageLines        DispatchPackageLine[]
   lineasFactura       FacturaLinea[]
   pares               Par[]
   etiquetasReservadas EtiquetaReservada[]
@@ -401,6 +402,7 @@ model ProductoConfigurado {
   lineasOP            OrdenProduccionLinea[]
   inventarioPT        InventarioPT[]
   lineasDespacho      DespachoLinea[]
+  packageLines        DispatchPackageLine[]
   lineasFactura       FacturaLinea[]
   pares               Par[]
   etiquetasReservadas EtiquetaReservada[]
@@ -743,6 +745,9 @@ model Despacho {
   // Los pares que se escanearon al cargar (JP, 2026-12-03). Vacío en los despachos
   // anteriores y en los que salen sin escanear.
   pares   DespachoPar[]
+  // Bultos (bolsas o cajas) en que salió el despacho: de ahí salen la lista de embarque
+  // y los rótulos (JP, 2026-12-04). Vacío si se despachó sin armar bultos.
+  packages DispatchPackage[]
   factura Factura?
 
   @@unique([opId, deliveryNumber])
@@ -775,9 +780,49 @@ model DespachoPar {
   despacho   Despacho @relation(fields: [despachoId], references: [id])
   parId      Int      @unique
   par        Par      @relation(fields: [parId], references: [id])
+  // En qué bulto se cargó (si el despacho se armó por bultos).
+  packageId  Int?
+  package    DispatchPackage? @relation(fields: [packageId], references: [id])
   createdAt  DateTime @default(now())
 
   @@index([despachoId])
+  @@index([packageId])
+}
+
+enum PackageType {
+  BAG // bolsa (lo normal: 20 pares)
+  BOX // caja (16 o 40 pares)
+}
+
+/// Un bulto del despacho: la bolsa o caja que se arma mientras se escanea al cargar.
+/// `number` es el consecutivo dentro del despacho (Bolsa # 1, 2, 3…).
+model DispatchPackage {
+  id         Int         @id @default(autoincrement())
+  despachoId Int
+  despacho   Despacho    @relation(fields: [despachoId], references: [id])
+  number     Int
+  type       PackageType @default(BAG)
+  createdAt  DateTime    @default(now())
+
+  lines DispatchPackageLine[]
+  pares DespachoPar[]
+
+  @@unique([despachoId, number])
+}
+
+/// Contenido del bulto por producto × talla × calidad (pares con código y sin código juntos).
+model DispatchPackageLine {
+  id                    Int                 @id @default(autoincrement())
+  packageId             Int
+  package               DispatchPackage     @relation(fields: [packageId], references: [id])
+  productoConfiguradoId Int
+  productoConfigurado   ProductoConfigurado @relation(fields: [productoConfiguradoId], references: [id])
+  tallaId               Int
+  talla                 Talla               @relation(fields: [tallaId], references: [id])
+  calidad               CalidadPT           @default(PRIMERA)
+  cantidad              Int
+
+  @@index([packageId])
 }
 
 // ───────────────────────── Módulo 4: Compras / Requerimientos ─────────────────────────

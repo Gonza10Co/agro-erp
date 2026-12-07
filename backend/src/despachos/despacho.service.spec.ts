@@ -37,6 +37,7 @@ describe('DespachoService', () => {
     inventarioMaterial: { update: jest.fn() },
     par: { findMany: jest.fn() },
     despachoPar: { createMany: jest.fn() },
+    dispatchPackage: { create: jest.fn() },
   };
   prisma.$transaction = jest.fn((cb: any) => cb(prisma));
   const reasignacion: any = { moveEnTx: jest.fn(), takeFreeEnTx: jest.fn().mockResolvedValue(0) };
@@ -521,6 +522,57 @@ describe('DespachoService', () => {
       });
       // Solo los 2 escaneados quedan atados al despacho.
       expect(prisma.despachoPar.createMany.mock.calls[0][0].data).toHaveLength(2);
+    });
+
+    describe('armado por bultos (JP, 2026-12-04)', () => {
+      it('lo que sale es la suma de los bultos; cada bulto queda guardado con su contenido y sus pares', async () => {
+        prisma.ordenProduccion.findUnique.mockResolvedValue(opEscaneo(12));
+        prisma.par.findMany.mockResolvedValue([parDe(1), parDe(2), parDe(3)]);
+        prisma.dispatchPackage.create.mockResolvedValueOnce({ id: 71 }).mockResolvedValueOnce({ id: 72 });
+        await service.despachar(
+          {
+            opId: 1,
+            packages: [
+              { type: 'BAG', parCodes: ['OF6-1', "of6'2"], lines: [{ opLineaTallaId: 30, quantity: 2 }] },
+              { type: 'BOX', parCodes: ['OF6-3'], lines: [{ opLineaTallaId: 30, quantity: 4 }] },
+            ],
+          },
+          operario,
+        );
+        // 3 escaneados + 6 sin código.
+        expect(prisma.ordenProduccionLineaTalla.update).toHaveBeenCalledWith({ where: { id: 30 }, data: { dispatched: { increment: 9 } } });
+        expect(prisma.dispatchPackage.create).toHaveBeenNthCalledWith(1, {
+          data: { despachoId: 9, number: 1, type: 'BAG', lines: { create: [{ productoConfiguradoId: 7, tallaId: 10, calidad: 'PRIMERA', cantidad: 4 }] } },
+        });
+        expect(prisma.dispatchPackage.create).toHaveBeenNthCalledWith(2, {
+          data: { despachoId: 9, number: 2, type: 'BOX', lines: { create: [{ productoConfiguradoId: 7, tallaId: 10, calidad: 'PRIMERA', cantidad: 5 }] } },
+        });
+        expect(prisma.despachoPar.createMany).toHaveBeenCalledWith({
+          data: [
+            { despachoId: 9, parId: 501, packageId: 71 },
+            { despachoId: 9, parId: 502, packageId: 71 },
+            { despachoId: 9, parId: 503, packageId: 72 },
+          ],
+        });
+      });
+
+      it('bultos solo con pares sin código: se guardan y no se ata ningún par', async () => {
+        prisma.ordenProduccion.findUnique.mockResolvedValue(opEscaneo(12));
+        prisma.par.findMany.mockResolvedValue([]);
+        prisma.dispatchPackage.create.mockResolvedValue({ id: 71 });
+        await service.despachar({ opId: 1, packages: [{ lines: [{ opLineaTallaId: 30, quantity: 5 }] }] }, operario);
+        expect(prisma.dispatchPackage.create).toHaveBeenCalledTimes(1);
+        expect(prisma.despachoPar.createMany).not.toHaveBeenCalled();
+      });
+
+      it('400 si un bulto está vacío o pasa de 45 pares, sin despachar nada', async () => {
+        prisma.ordenProduccion.findUnique.mockResolvedValue(opEscaneo(12));
+        await expect(service.despachar({ opId: 1, packages: [{ parCodes: [] }] }, operario)).rejects.toThrow(/bulto 1 está vacío/);
+        await expect(
+          service.despachar({ opId: 1, packages: [{ lines: [{ opLineaTallaId: 30, quantity: 46 }] }] }, operario),
+        ).rejects.toThrow(/máximo por bulto/);
+        expect(prisma.despacho.create).not.toHaveBeenCalled();
+      });
     });
 
     it('400 si un par ya salió en otro despacho', async () => {

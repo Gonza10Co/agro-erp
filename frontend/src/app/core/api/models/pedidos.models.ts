@@ -183,7 +183,24 @@ export interface CrearOCDto { clienteId: number; ocCliente?: string; vendedor?: 
 /** Cuántos pares de una talla de la OP salen en el despacho (despacho parcial). */
 export interface DispatchLine { opLineaTallaId: number; quantity: number; }
 /** Sin `lines` sale todo lo reservado (la OP tiene que estar completa). */
-export interface DespacharParams { opId: number; autorizar?: boolean; motivo?: string; lines?: DispatchLine[]; parCodes?: string[]; }
+export type PackageType = 'BAG' | 'BOX';
+/** Un bulto (bolsa o caja) del despacho: sus pares escaneados y sus cantidades sin código. */
+export interface DispatchPackageParams { type: PackageType; parCodes: string[]; lines: DispatchLine[]; }
+export interface DespacharParams { opId: number; autorizar?: boolean; motivo?: string; lines?: DispatchLine[]; parCodes?: string[]; packages?: DispatchPackageParams[]; }
+/** GET /despachos/:id/packing-list: una fila por bulto × producto con los pares por talla. */
+export interface PackingRow {
+  package: number | null; type: PackageType | null;
+  producto: string; referencia: string; marca: string; calidad: CalidadPT;
+  sizes: Record<number, number>; total: number;
+}
+export interface PackingList {
+  id: number; consecutivo: number; fecha: string; deliveryNumber: number;
+  opConsecutivo: number; ocConsecutivo: number; ocCliente: string | null;
+  cliente: { nombre: string; nit: string | null };
+  destino: { sede: string | null; ciudad: string | null; direccion: string | null; telefono: string | null };
+  hasPackages: boolean;
+  rows: PackingRow[];
+}
 export interface DespachoListItem {
   id: number;
   consecutivo: number;
@@ -195,6 +212,8 @@ export interface DespachoListItem {
   isFinal?: boolean;
   factura: { id: number; consecutivo: number } | null;
   lineas?: { cantidad: number }[];
+  /** Cuántos bultos se armaron (0 = se despachó sin bultos: no hay rótulos). */
+  _count?: { packages: number };
   op: { consecutivo: number; estado?: EstadoOP; _count?: { despachos: number }; oc: { cliente: { nombre: string } } };
 }
 /** `opClosed`: con este despacho la OP quedó completa y se cerró. */

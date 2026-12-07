@@ -4,7 +4,7 @@ import { ActivatedRoute, RouterLink, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { PedidosApi } from '../../../core/api/pedidos.api';
-import { DespacharParams, OrdenProduccion } from '../../../core/api/models/pedidos.models';
+import { DespacharParams, OrdenProduccion, PackageType } from '../../../core/api/models/pedidos.models';
 import { normalizarCodigoPar } from '../../fabricacion/codigo-par';
 import { DespachosApi } from '../../../core/api/despachos.api';
 import { ComprasApi } from '../../../core/api/compras.api';
@@ -126,7 +126,7 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
               <p class="cell-sub" style="margin-top:var(--sp-2)">¿Los pares no tienen código? <button class="btn btn-ghost btn-sm" type="button" (click)="anotarSinCodigo()">Anotar pares sin código por talla</button></p>
             } @else {
               <p class="cell-sub" style="margin-top:var(--sp-2)">Si además sale algún par sin código (inventario sin etiqueta), anótalo por talla:
-                @if (sinCodigoManual() && escaneados().length === 0) { <button class="btn btn-ghost btn-sm" type="button" (click)="volverALoReservado()">Volver a despachar lo reservado</button> }
+                @if (sinCodigoManual() && escaneados().length === 0 && bultos().length === 0) { <button class="btn btn-ghost btn-sm" type="button" (click)="volverALoReservado()">Volver a despachar lo reservado</button> }
               </p>
             }
             <div class="table-scroll">
@@ -141,7 +141,7 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
                       <td class="num cell-mono">{{ f.porDespachar | number:'1.0-0' }}</td>
                       <td class="num cell-mono">{{ f.reservado | number:'1.0-0' }}</td>
                       <td class="num">
-                        <input class="cb-input desp-input" type="number" min="0" [max]="modoEscaneo() ? f.porDespachar : f.reservado" step="1"
+                        <input class="cb-input desp-input" type="number" min="0" [max]="modoEscaneo() ? f.porDespachar - enBultosCerrados(f.opLineaTallaId) : f.reservado" step="1"
                           [attr.aria-label]="'Pares a despachar de la talla ' + f.talla"
                           [ngModel]="cantidades()[f.opLineaTallaId]" (ngModelChange)="setCantidad(f, $event)" />
                       </td>
@@ -150,12 +150,35 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
                 </tbody>
               </table>
             </div>
+            @if (modoEscaneo()) {
+              <div class="pkg-box">
+                <div class="pkg-open">
+                  <b>Bulto {{ bultos().length + 1 }}</b>
+                  <span class="cell-sub">{{ paresBultoAbierto() | number:'1.0-0' }} pares</span>
+                  <select class="cb-input pkg-type" aria-label="Tipo de bulto" [ngModel]="tipoBulto()" (ngModelChange)="tipoBulto.set($event)">
+                    <option value="BAG">Bolsa</option>
+                    <option value="BOX">Caja</option>
+                  </select>
+                  <button class="btn btn-secondary btn-sm" type="button" [disabled]="paresBultoAbierto() === 0 || bultoAbiertoInvalido()" (click)="nuevoBulto()">Nuevo bulto</button>
+                  <span class="cell-sub">Cierra este bulto y abre el siguiente. Con los bultos salen la lista de embarque y los rótulos.</span>
+                </div>
+                @if (bultoPasado()) { <p style="color:var(--error);font-size:var(--text-sm)">Un bulto lleva máximo {{ maxParesBulto }} pares: cierra este y abre otro.</p> }
+                @if (bultos().length) {
+                  <ul class="scan-list">
+                    @for (b of bultos(); track $index) {
+                      <li><b>Bulto {{ $index + 1 }}</b> · {{ b.type === 'BOX' ? 'Caja' : 'Bolsa' }} · {{ paresDeBulto(b) | number:'1.0-0' }} pares
+                        <button class="btn btn-ghost btn-sm" type="button" [attr.aria-label]="'Quitar bulto ' + ($index + 1)" (click)="quitarBulto($index)">Quitar</button></li>
+                    }
+                  </ul>
+                }
+              </div>
+            }
             @if (error() && !carteraBloqueada()) { <p style="color:var(--error);font-size:var(--text-sm);margin-top:var(--sp-3)">{{ error() }}</p> }
             <div class="desp-foot">
               <div>
                 <b>{{ totalDespacho() | number:'1.0-0' }} pares</b>
                 @if (modoEscaneo()) {
-                  <span class="cell-sub"> · {{ escaneados().length }} escaneados; los que este pedido no tenía en bodega se traen de otro pedido</span>
+                  <span class="cell-sub"> · {{ totalEscaneados() }} escaneados@if (bultos().length) { en {{ bultos().length + (paresBultoAbierto() > 0 ? 1 : 0) }} bultos }; los que este pedido no tenía en bodega se traen de otro pedido</span>
                 } @else if (despachoInvalido()) {
                   <span style="color:var(--error)"> · cada talla va de 0 a lo que hay en bodega</span>
                 } @else if (cierraOP()) {
@@ -166,7 +189,7 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
               </div>
               <div style="display:flex;gap:var(--sp-2)">
                 <button class="btn btn-secondary" type="button" [disabled]="accion()" (click)="cerrarDespacho()">Cancelar</button>
-                <button class="btn btn-primary" type="button" [class.is-loading]="accion()" [disabled]="accion() || despachoInvalido() || totalDespacho() === 0" (click)="despachar()">Confirmar despacho</button>
+                <button class="btn btn-primary" type="button" [class.is-loading]="accion()" [disabled]="accion() || despachoInvalido() || bultoPasado() || totalDespacho() === 0" (click)="despachar()">Confirmar despacho</button>
               </div>
             </div>
           </div></div>
@@ -361,6 +384,9 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
     .desp-input{width:90px;text-align:right}
     .scan-box{display:flex;gap:var(--sp-2);margin:var(--sp-3) 0}
     .scan-input{flex:1;font-family:var(--font-mono)}
+    .pkg-box{margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:var(--bw) solid var(--border)}
+    .pkg-open{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}
+    .pkg-type{width:auto;min-width:90px}
     .scan-list{list-style:none;margin:var(--sp-2) 0;padding:0;display:flex;flex-wrap:wrap;gap:var(--sp-2)}
     .scan-list li{display:flex;align-items:center;gap:var(--sp-1);border:var(--bw) solid var(--border);border-radius:var(--radius-sm);padding:2px var(--sp-2)}
     .desp-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-top:var(--sp-4)}
@@ -468,8 +494,42 @@ export class OpDetalleComponent implements OnInit {
   filasDesp = computed(() => { const o = this.op(); return o ? filasDespacho(o) : []; });
   /** Con escaneo, también las tallas sin nada en bodega para este pedido (los pares pueden venir de otro). */
   filasTabla = computed(() => { const o = this.op(); return o ? (this.modoEscaneo() ? filasEscaneo(o) : filasDespacho(o)) : []; });
+  /** Pares sin código anotados en el bulto abierto (o en el despacho, si no se arman bultos). */
+  private sinCodigoAbierto = computed(() => Object.values(this.cantidades()).reduce((a, c) => a + (Number(c) || 0), 0));
   totalDespacho = computed(() =>
-    this.escaneados().length + Object.values(this.cantidades()).reduce((a, c) => a + (Number(c) || 0), 0));
+    this.escaneados().length + this.sinCodigoAbierto() + this.bultos().reduce((a, b) => a + this.paresDeBulto(b), 0));
+
+  // Bultos (JP, 2026-12-04): mientras se escanea se van cerrando bolsas o cajas. Lo escaneado
+  // y lo anotado sin código es el bulto ABIERTO; "Nuevo bulto" lo cierra y abre el siguiente.
+  readonly maxParesBulto = 45;
+  bultos = signal<{ type: PackageType; codes: string[]; qty: Record<number, number> }[]>([]);
+  tipoBulto = signal<PackageType>('BAG');
+  paresDeBulto = (b: { codes: string[]; qty: Record<number, number> }): number =>
+    b.codes.length + Object.values(b.qty).reduce((a, c) => a + c, 0);
+  paresBultoAbierto = computed(() => (this.modoEscaneo() ? this.escaneados().length + this.sinCodigoAbierto() : 0));
+  bultoPasado = computed(() => this.bultos().length > 0 && this.paresBultoAbierto() > this.maxParesBulto);
+  totalEscaneados = computed(() => this.escaneados().length + this.bultos().reduce((a, b) => a + b.codes.length, 0));
+  /** Pares sin código de esa talla que ya quedaron en bultos cerrados. */
+  enBultosCerrados(opLineaTallaId: number): number {
+    return this.bultos().reduce((a, b) => a + (b.qty[opLineaTallaId] ?? 0), 0);
+  }
+  bultoAbiertoInvalido = computed(() => this.despachoInvalido() || this.paresBultoAbierto() > this.maxParesBulto);
+
+  nuevoBulto(): void {
+    if (this.paresBultoAbierto() === 0 || this.bultoAbiertoInvalido()) return;
+    const qty = Object.fromEntries(
+      Object.entries(this.cantidades()).map(([id, c]) => [Number(id), Number(c) || 0] as [number, number]).filter(([, c]) => c > 0),
+    );
+    this.bultos.update((l) => [...l, { type: this.tipoBulto(), codes: [...this.escaneados()], qty }]);
+    this.escaneados.set([]);
+    this.sinCodigoManual.set(true);
+    this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, 0])));
+    this.errorEscaneo.set('');
+  }
+
+  quitarBulto(i: number): void {
+    this.bultos.update((l) => l.filter((_, j) => j !== i));
+  }
 
   // Despacho con escaneo (JP, 2026-12-03): los códigos escaneados reemplazan a las cantidades.
   escaneados = signal<string[]>([]);
@@ -477,7 +537,7 @@ export class OpDetalleComponent implements OnInit {
   errorEscaneo = signal('');
   /** JP, 2026-12-05: si todo el pedido va sin código no hay un primer par que escanear; se entra al modo a mano. */
   sinCodigoManual = signal(false);
-  modoEscaneo = computed(() => this.escaneados().length > 0 || this.sinCodigoManual());
+  modoEscaneo = computed(() => this.escaneados().length > 0 || this.sinCodigoManual() || this.bultos().length > 0);
 
   anotarSinCodigo(): void {
     this.sinCodigoManual.set(true);
@@ -496,6 +556,8 @@ export class OpDetalleComponent implements OnInit {
     if (!c) return;
     this.codigoEscaneo.set('');
     if (this.escaneados().includes(c)) { this.errorEscaneo.set(`El par ${c} ya está en la lista`); return; }
+    const enBulto = this.bultos().findIndex((b) => b.codes.includes(c));
+    if (enBulto >= 0) { this.errorEscaneo.set(`El par ${c} ya está en el bulto ${enBulto + 1}`); return; }
     this.errorEscaneo.set('');
     // Al empezar a escanear, lo precargado por cantidad se apaga: salen los escaneados y,
     // si hace falta, lo que se anote aparte como "sin código".
@@ -506,13 +568,13 @@ export class OpDetalleComponent implements OnInit {
   quitarCodigo(c: string): void {
     this.escaneados.update((l) => l.filter((x) => x !== c));
     // Sin códigos vuelve el despacho de siempre: todo lo reservado (salvo que se esté anotando a mano lo sin código: eso se conserva).
-    if (this.escaneados().length === 0 && !this.sinCodigoManual()) this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, f.reservado])));
+    if (this.escaneados().length === 0 && !this.sinCodigoManual() && this.bultos().length === 0) this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, f.reservado])));
   }
   despachoInvalido = computed(() => this.filasTabla().some((f) => {
     // Con escaneo, una talla que no se tocó no tiene cantidad: es 0. El tope es lo que le
     // falta al pedido (los pares pueden venir de otro pedido); sin escaneo, lo que hay en bodega.
     const c = this.modoEscaneo() ? (this.cantidades()[f.opLineaTallaId] ?? 0) : this.cantidades()[f.opLineaTallaId];
-    return !Number.isInteger(c) || c < 0 || c > (this.modoEscaneo() ? f.porDespachar : f.reservado);
+    return !Number.isInteger(c) || c < 0 || c > (this.modoEscaneo() ? f.porDespachar - this.enBultosCerrados(f.opLineaTallaId) : f.reservado);
   }));
   cierraOP = computed(() => { const o = this.op(); return !!o && despachoCierraOP(o, this.cantidades()); });
 
@@ -523,12 +585,12 @@ export class OpDetalleComponent implements OnInit {
     this.cantidades.set(c);
     this.error.set('');
     this.carteraBloqueada.set(false);
-    this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set(''); this.sinCodigoManual.set(false);
+    this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set(''); this.sinCodigoManual.set(false); this.bultos.set([]); this.tipoBulto.set('BAG');
     this.despachoAbierto.set(true);
   }
 
   cerrarDespacho(): void {
-    this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set(''); this.sinCodigoManual.set(false);
+    this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set(''); this.sinCodigoManual.set(false); this.bultos.set([]); this.tipoBulto.set('BAG');
     this.despachoAbierto.set(false);
     this.carteraBloqueada.set(false);
     this.error.set('');
@@ -571,12 +633,21 @@ export class OpDetalleComponent implements OnInit {
     const body: DespacharParams = autorizar ? { opId: o.id, autorizar: true, motivo: this.motivo() } : { opId: o.id };
     // Con el formulario abierto viajan las cantidades por talla (las en cero no salen).
     if (this.despachoAbierto()) {
-      if (this.modoEscaneo()) body.parCodes = [...this.escaneados()];
       const lines = Object.entries(this.cantidades())
         .map(([id, q]) => ({ opLineaTallaId: Number(id), quantity: Number(q) }))
         .filter((l) => l.quantity > 0);
-      // Con códigos, las cantidades son los pares sin código y pueden no haber ninguno.
-      if (!this.modoEscaneo() || lines.length > 0) body.lines = lines;
+      if (this.bultos().length > 0) {
+        // Por bultos: los cerrados y, si tiene algo, el que quedó abierto.
+        body.packages = this.bultos().map((b) => ({
+          type: b.type, parCodes: [...b.codes],
+          lines: Object.entries(b.qty).map(([id, q]) => ({ opLineaTallaId: Number(id), quantity: q })),
+        }));
+        if (this.paresBultoAbierto() > 0) body.packages.push({ type: this.tipoBulto(), parCodes: [...this.escaneados()], lines });
+      } else {
+        if (this.modoEscaneo()) body.parCodes = [...this.escaneados()];
+        // Con códigos, las cantidades son los pares sin código y pueden no haber ninguno.
+        if (!this.modoEscaneo() || lines.length > 0) body.lines = lines;
+      }
     }
     this.despachosApi.despachar(body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => { this.accion.set(false); this.router.navigateByUrl('/despachos'); },
