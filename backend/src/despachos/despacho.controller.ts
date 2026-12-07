@@ -18,6 +18,12 @@ export class DespachoController {
     return this.service.listar();
   }
 
+  /** Lista de embarque y datos de los rótulos del despacho. */
+  @Get(':id/packing-list')
+  packingList(@Param('id', ParseIntPipe) id: number) {
+    return this.service.packingList(id);
+  }
+
   @Get(':id')
   obtener(@Param('id', ParseIntPipe) id: number) {
     return this.service.obtener(id);

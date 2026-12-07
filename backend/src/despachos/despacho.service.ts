@@ -14,6 +14,7 @@ import { DispatchError, planDispatch, TallaDespachable } from './dispatch-plan';
 import { pendingOf, undispatchedOf } from '../pedidos/op/op-need';
 import { normalizarCodigoPar } from '../fabricacion/fabricacion-core';
 import { PtReassignmentService } from '../pedidos/reassignment/pt-reassignment.service';
+import { buildPackageRows, flattenPackages, PackageError, packingRows, PackingLineIn } from './dispatch-packages-core';
 import { EscaneoError, ParEscaneado, planEscaneo, PlanEscaneo, TallaDelPedido } from './despacho-escaneo-core';
 
 const CAMBIO_EN_CURSO = 'El pedido cambió mientras se despachaba, vuelve a intentar';
@@ -177,13 +178,26 @@ export class DespachoService {
     // Despacho con escaneo: los códigos definen qué sale (y de qué talla), como un parcial.
     // Los pares sin etiqueta (inventario inicial) salen en el mismo despacho por cantidad (`lines`).
     // La pistola teclea según el idioma del teclado: el guion puede llegar como `'`.
-    const codigos = [...new Set((dto.parCodes ?? []).map((c) => normalizarCodigoPar(c)).filter(Boolean))];
-    let escaneo: { pares: any[]; plan: PlanEscaneo } | null = null;
-    if (dto.parCodes) {
-      if (codigos.length !== dto.parCodes.length) throw new BadRequestException('Hay códigos de par repetidos en el despacho');
-      escaneo = await this.planearEscaneo(op, codigos, dto.lines ?? []);
+    // Armado por bultos: lo que sale es la suma de los bultos (códigos + cantidades sin código).
+    let empaque: ReturnType<typeof flattenPackages> | null = null;
+    if (dto.packages?.length) {
+      try {
+        empaque = flattenPackages(dto.packages, normalizarCodigoPar);
+      } catch (e) {
+        if (e instanceof PackageError) throw new BadRequestException(e.message);
+        throw e;
+      }
     }
-    const lineasPedidas = escaneo ? escaneo.plan.lines : (dto.lines ?? null);
+    const parCodesIn = empaque ? empaque.parCodes : dto.parCodes;
+    const linesIn = empaque ? empaque.lines : dto.lines;
+
+    const codigos = [...new Set((parCodesIn ?? []).map((c) => normalizarCodigoPar(c)).filter(Boolean))];
+    let escaneo: { pares: any[]; plan: PlanEscaneo } | null = null;
+    if (parCodesIn) {
+      if (codigos.length !== parCodesIn.length) throw new BadRequestException('Hay códigos de par repetidos en el despacho');
+      escaneo = await this.planearEscaneo(op, codigos, linesIn ?? []);
+    }
+    const lineasPedidas = escaneo ? escaneo.plan.lines : (linesIn ?? null);
 
     const parcial = lineasPedidas != null;
     if (!parcial) {
@@ -334,8 +348,33 @@ export class DespachoService {
 
       // Los pares escaneados quedan atados a este despacho (y ya no pueden salir otra vez).
       if (escaneo) {
+        // Bultos: se guardan con su contenido y cada par queda atado al suyo.
+        const bultoDePar = new Map<number, number>();
+        if (empaque) {
+          const codigoDe = new Map<number, string>(escaneo.pares.map((p: any) => [p.id, p.codigo]));
+          const tallaDeCodigo = new Map<string, number>(
+            escaneo.plan.asignacion.map((a) => [codigoDe.get(a.parId) as string, a.opLineaTallaId]),
+          );
+          const refs = op.lineas.flatMap((l: any) =>
+            l.tallas.map((t: any) => ({
+              opLineaTallaId: t.id, productoConfiguradoId: l.productoConfiguradoId, tallaId: t.tallaId, calidad: l.calidad ?? 'PRIMERA',
+            })),
+          );
+          const idDeCodigo = new Map<string, number>(escaneo.pares.map((p: any) => [p.codigo, p.id]));
+          for (const row of buildPackageRows(empaque.packages, tallaDeCodigo, refs)) {
+            const creado = await tx.dispatchPackage.create({
+              data: { despachoId: despacho.id, number: row.number, type: row.type, lines: { create: row.lines } },
+            });
+            for (const c of row.parCodes) bultoDePar.set(idDeCodigo.get(c) as number, creado.id);
+          }
+        }
         try {
-          await tx.despachoPar.createMany({ data: escaneo.pares.map((p: any) => ({ despachoId: despacho.id, parId: p.id })) });
+          if (escaneo.pares.length)
+            await tx.despachoPar.createMany({
+              data: escaneo.pares.map((p: any) => ({
+                despachoId: despacho.id, parId: p.id, ...(empaque ? { packageId: bultoDePar.get(p.id) ?? null } : {}),
+              })),
+            });
         } catch (e: any) {
           if (e?.code === 'P2002') throw new ConflictException('Uno de los pares ya salió en otro despacho, vuelve a escanear');
           throw e;
@@ -388,6 +427,8 @@ export class DespachoService {
         // Para la lista: cuántos pares salieron y si es parte de un despacho parcial
         // (la OP sigue abierta o salió en más de un despacho).
         lineas: { select: { cantidad: true } },
+        // Con bultos se pueden imprimir los rótulos.
+        _count: { select: { packages: true } },
         op: {
           select: {
             consecutivo: true,
@@ -418,5 +459,71 @@ export class DespachoService {
     });
     if (!d) throw new NotFoundException(`Despacho ${id} no existe`);
     return d;
+  }
+
+  /**
+   * Lista de embarque del despacho: destinatario y una fila por bulto × producto con los
+   * pares por talla. Si el despacho no se armó por bultos, sale todo en una sola fila por
+   * producto (sin número de bulto). De acá salen también los rótulos.
+   */
+  async packingList(id: number) {
+    const pc = { select: { id: true, nombreComercial: true, referencia: { select: { codigo: true, nombreInterno: true } }, marca: { select: { nombre: true } } } };
+    const d = await this.prisma.despacho.findUnique({
+      where: { id },
+      include: {
+        op: {
+          select: {
+            consecutivo: true,
+            oc: {
+              select: {
+                consecutivo: true, ocCliente: true, direccionDespacho: true,
+                cliente: { select: { nombre: true, nit: true, telefono: true, telefono2: true, telefono3: true, ciudad: true, direccion: true } },
+                sedeEntrega: { select: { nombre: true, ciudad: true, direccion: true, telefono: true } },
+              },
+            },
+          },
+        },
+        lineas: { include: { productoConfigurado: pc, talla: { select: { valor: true } } } },
+        packages: {
+          orderBy: { number: 'asc' },
+          include: { lines: { include: { productoConfigurado: pc, talla: { select: { valor: true } } } } },
+        },
+      },
+    });
+    if (!d) throw new NotFoundException(`Despacho ${id} no existe`);
+    const linea = (pkg: { number: number; type: any } | null, l: any): PackingLineIn => ({
+      package: pkg?.number ?? null,
+      type: pkg?.type ?? null,
+      productoConfiguradoId: l.productoConfiguradoId,
+      producto: l.productoConfigurado.nombreComercial,
+      referencia: l.productoConfigurado.referencia?.nombreInterno ?? l.productoConfigurado.referencia?.codigo ?? '',
+      marca: l.productoConfigurado.marca?.nombre ?? '',
+      calidad: l.calidad,
+      talla: Number(l.talla.valor),
+      cantidad: l.cantidad,
+    });
+    const lines: PackingLineIn[] = d.packages.length
+      ? d.packages.flatMap((p: any) => p.lines.map((l: any) => linea(p, l)))
+      : d.lineas.map((l: any) => linea(null, l));
+    const oc = d.op.oc;
+    const sede = oc.sedeEntrega;
+    return {
+      id: d.id,
+      consecutivo: d.consecutivo,
+      fecha: d.fecha,
+      deliveryNumber: d.deliveryNumber,
+      opConsecutivo: d.op.consecutivo,
+      ocConsecutivo: oc.consecutivo,
+      ocCliente: oc.ocCliente,
+      cliente: { nombre: oc.cliente.nombre, nit: oc.cliente.nit },
+      destino: {
+        sede: sede?.nombre ?? null,
+        ciudad: sede?.ciudad ?? oc.cliente.ciudad ?? null,
+        direccion: d.direccionEntrega ?? sede?.direccion ?? oc.direccionDespacho ?? oc.cliente.direccion ?? null,
+        telefono: sede?.telefono || [oc.cliente.telefono, oc.cliente.telefono2, oc.cliente.telefono3].filter(Boolean).join(' · ') || null,
+      },
+      hasPackages: d.packages.length > 0,
+      rows: packingRows(lines),
+    };
   }
 }

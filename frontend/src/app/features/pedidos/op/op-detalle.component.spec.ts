@@ -214,6 +214,58 @@ describe('OpDetalleComponent — despacho parcial', () => {
     req.flush({ id: 1, consecutivo: 3, opClosed: false });
   });
 
+  it('por bultos: "Nuevo bulto" cierra el abierto y el despacho viaja como packages', () => {
+    const cmp = crear().componentInstance;
+    spyOn(TestBed.inject(Router), 'navigateByUrl');
+    cmp.op.set(opBodega());
+    cmp.abrirDespacho();
+    cmp.codigoEscaneo.set('OF6-1'); cmp.agregarCodigo();
+    cmp.setCantidad(cmp.filasDesp()[0], 3);
+    cmp.nuevoBulto();
+    expect(cmp.bultos().length).toBe(1);
+    expect(cmp.escaneados()).toEqual([]);
+    expect(cmp.modoEscaneo()).toBe(true);
+    // Un par que ya quedó en un bulto cerrado no se deja repetir.
+    cmp.codigoEscaneo.set('OF6-1'); cmp.agregarCodigo();
+    expect(cmp.errorEscaneo()).toMatch(/ya está en el bulto 1/);
+    cmp.tipoBulto.set('BOX');
+    cmp.codigoEscaneo.set('OF6-2'); cmp.agregarCodigo();
+    expect(cmp.totalDespacho()).toBe(5);
+    // El tope por talla descuenta lo sin código que ya quedó en bultos cerrados.
+    const tope = cmp.filasTabla()[0].porDespachar - 3;
+    cmp.setCantidad(cmp.filasDesp()[0], tope);
+    expect(cmp.despachoInvalido()).toBe(false);
+    cmp.setCantidad(cmp.filasDesp()[0], tope + 1);
+    expect(cmp.despachoInvalido()).toBe(true);
+    cmp.setCantidad(cmp.filasDesp()[0], 0);
+    cmp.despachar();
+    const req = http.expectOne('http://localhost:3001/despachos');
+    expect(req.request.body).toEqual({
+      opId: 7,
+      packages: [
+        { type: 'BAG', parCodes: ['OF6-0001'], lines: [{ opLineaTallaId: 30, quantity: 3 }] },
+        { type: 'BOX', parCodes: ['OF6-0002'], lines: [] },
+      ],
+    });
+    req.flush({ id: 1, consecutivo: 3, opClosed: false });
+  });
+
+  it('por bultos: el bulto abierto vacío no viaja y quitar un bulto lo saca del despacho', () => {
+    const cmp = crear().componentInstance;
+    spyOn(TestBed.inject(Router), 'navigateByUrl');
+    cmp.op.set(opBodega());
+    cmp.abrirDespacho();
+    cmp.nuevoBulto(); // nada que cerrar
+    expect(cmp.bultos().length).toBe(0);
+    for (const c of ['OF6-1', 'OF6-2']) { cmp.codigoEscaneo.set(c); cmp.agregarCodigo(); cmp.nuevoBulto(); }
+    cmp.quitarBulto(0);
+    expect(cmp.totalDespacho()).toBe(1);
+    cmp.despachar();
+    const req = http.expectOne('http://localhost:3001/despachos');
+    expect(req.request.body).toEqual({ opId: 7, packages: [{ type: 'BAG', parCodes: ['OF6-0002'], lines: [] }] });
+    req.flush({ id: 1, consecutivo: 3, opClosed: false });
+  });
+
   it('con pares escaneados POSTea los códigos (sin cantidades) y navega a despachos', () => {
     const cmp = crear().componentInstance;
     const navSpy = spyOn(TestBed.inject(Router), 'navigateByUrl');

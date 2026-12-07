@@ -3,6 +3,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -18,6 +19,24 @@ export class DispatchLineDto {
   @IsInt()
   @Min(0)
   quantity!: number;
+}
+
+/** Un bulto (bolsa o caja) del despacho: lo que se escaneó y lo que se anotó sin código en él. */
+export class DispatchPackageDto {
+  @IsOptional()
+  @IsIn(['BAG', 'BOX'])
+  type?: 'BAG' | 'BOX';
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  parCodes?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => DispatchLineDto)
+  lines?: DispatchLineDto[];
 }
 
 export class DespacharDto {
@@ -55,4 +74,16 @@ export class DespacharDto {
   @IsArray()
   @IsString({ each: true })
   parCodes?: string[];
+
+  /**
+   * Despacho armado por bultos (JP, 2026-12-04): cada bulto trae sus pares escaneados y sus
+   * cantidades sin código. Reemplaza a `parCodes` y `lines` (lo que sale es la suma de los
+   * bultos) y deja guardado qué va en cada bolsa o caja, para la lista de embarque y los rótulos.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => DispatchPackageDto)
+  packages?: DispatchPackageDto[];
 }

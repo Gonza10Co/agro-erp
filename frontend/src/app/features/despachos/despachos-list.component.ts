@@ -8,6 +8,10 @@ import { puedeEditar } from '../../core/auth/modulos';
 import { FacturasApi } from '../../core/api/facturas.api';
 import { DespachoListItem } from '../../core/api/models/pedidos.models';
 import { deliveryLabel } from '../../shared/dispatch/dispatch-labels';
+import { hojaListaEmbarque, nombreArchivoEmbarque } from '../../shared/dispatch/packing-list';
+import { descargarRotulos } from '../../shared/dispatch/packing-labels-pdf';
+import { descargarXlsx } from '../../shared/xlsx/xlsx-mini';
+import { motivoFalloEtiqueta } from '../fabricacion/etiqueta-par-pdf';
 
 @Component({
   selector: 'app-despachos-list',
@@ -19,7 +23,7 @@ import { deliveryLabel } from '../../shared/dispatch/dispatch-labels';
       <div class="card"><div class="card-body">
         @if (despachos().length) {
           <table class="tbl">
-            <thead><tr><th>Despacho</th><th>OP</th><th>Entrega</th><th>Cliente</th><th class="num">Pares</th><th>Entrega en</th><th>Fecha</th><th>Autorizado</th><th>Factura</th></tr></thead>
+            <thead><tr><th>Despacho</th><th>OP</th><th>Entrega</th><th>Cliente</th><th class="num">Pares</th><th>Entrega en</th><th>Fecha</th><th>Autorizado</th><th>Embarque</th><th>Factura</th></tr></thead>
             <tbody>
               @for (d of despachos(); track d.id) {
                 <tr>
@@ -31,6 +35,12 @@ import { deliveryLabel } from '../../shared/dispatch/dispatch-labels';
                   <td>{{ d.direccionEntrega || '—' }}</td>
                   <td>{{ d.fecha | date:'dd MMM y' }}</td>
                   <td>@if (d.autorizadoPorId) { <span class="badge badge-accent">autorizado</span> } @else { <span class="cell-sub">—</span> }</td>
+                  <td class="emb">
+                    <button class="btn btn-ghost btn-sm" type="button" [disabled]="bajando() !== null" title="Lista de embarque en Excel" (click)="listaEmbarque(d)">Lista</button>
+                    @if (d._count?.packages) {
+                      <button class="btn btn-ghost btn-sm" type="button" [disabled]="bajando() !== null" [title]="'Rótulos de los ' + d._count?.packages + ' bultos (PDF)'" (click)="rotulos(d)">Rótulos</button>
+                    }
+                  </td>
                   <td>
                     @if (d.factura) {
                       <button class="btn btn-ghost btn-sm" type="button" (click)="verFactura()">FAC-{{ d.factura.consecutivo }}</button>
@@ -55,6 +65,7 @@ import { deliveryLabel } from '../../shared/dispatch/dispatch-labels';
     .tbl td{padding:var(--sp-3) var(--sp-3) var(--sp-3) 0;border-bottom:var(--bw) solid var(--border);font-size:var(--text-sm)}
     .mono{font-family:var(--font-mono)}
     .tbl th.num,.tbl td.num{text-align:right;padding-right:var(--sp-4)}
+    .emb{white-space:nowrap}
   `],
 })
 export class DespachosListComponent implements OnInit {
@@ -99,10 +110,37 @@ export class DespachosListComponent implements OnInit {
     return (d.lineas ?? []).reduce((a, l) => a + l.cantidad, 0);
   }
 
+  /** Qué despacho está bajando su lista o sus rótulos (uno a la vez). */
+  bajando = signal<number | null>(null);
+
+  /** La lista de embarque en Excel: una fila por bulto con los pares por talla. */
+  listaEmbarque(d: DespachoListItem): void {
+    if (this.bajando() !== null) return;
+    this.bajando.set(d.id); this.error.set('');
+    this.api.packingList(d.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (pl) => { this.bajando.set(null); descargarXlsx(nombreArchivoEmbarque(pl), [hojaListaEmbarque(pl)]); },
+      error: (e) => { this.bajando.set(null); this.error.set(this.msg(e, 'No se pudo bajar la lista de embarque')); },
+    });
+  }
+
+  /** Los rótulos de los bultos en PDF (bolsas de a dos por hoja, cajas de a una). */
+  rotulos(d: DespachoListItem): void {
+    if (this.bajando() !== null) return;
+    this.bajando.set(d.id); this.error.set('');
+    this.api.packingList(d.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (pl) => {
+        descargarRotulos(pl)
+          .catch((e) => this.error.set(motivoFalloEtiqueta(e, 'generar los rótulos')))
+          .finally(() => this.bajando.set(null));
+      },
+      error: (e) => { this.bajando.set(null); this.error.set(this.msg(e, 'No se pudieron bajar los rótulos')); },
+    });
+  }
+
   verFactura(): void { this.router.navigateByUrl('/facturas'); }
 
-  private msg(e: any): string {
+  private msg(e: any, porDefecto = 'No se pudo facturar'): string {
     const m = e?.error?.message;
-    return Array.isArray(m) ? m.join(' ') : (m ?? 'No se pudo facturar');
+    return Array.isArray(m) ? m.join(' ') : (m ?? porDefecto);
   }
 }
