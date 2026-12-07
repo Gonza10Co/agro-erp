@@ -135,6 +135,13 @@ export interface ParDetalle {
   incidencias: IncidenciaPar[];
   reponeA: { codigo: string } | null;
   repuestoPor: { codigo: string } | null;
+  /** Si el par ya salió de bodega (despacho con escaneo): en qué despacho y para qué pedido. */
+  despachoPar?: {
+    despacho: {
+      id: number; consecutivo: number; fecha: string;
+      op?: { consecutivo: number; oc?: { consecutivo: number; cliente?: { nombre: string } | null } | null } | null;
+    };
+  } | null;
 }
 
 export interface Operario {

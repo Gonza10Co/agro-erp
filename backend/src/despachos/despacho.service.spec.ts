@@ -39,12 +39,13 @@ describe('DespachoService', () => {
     despachoPar: { createMany: jest.fn() },
   };
   prisma.$transaction = jest.fn((cb: any) => cb(prisma));
-  const reasignacion: any = { moveEnTx: jest.fn() };
+  const reasignacion: any = { moveEnTx: jest.fn(), takeFreeEnTx: jest.fn().mockResolvedValue(0) };
   const service = new DespachoService(prisma, reasignacion);
   const gerente = { sub: 3, role: 'GERENTE' };
   const operario = { sub: 4, role: 'OPERARIO' };
   beforeEach(() => {
     jest.clearAllMocks();
+    reasignacion.takeFreeEnTx.mockResolvedValue(0);
     prisma.inventarioPT.updateMany.mockResolvedValue({ count: 1 });
     prisma.reservaInventarioPT.deleteMany.mockResolvedValue({ count: 1 });
     prisma.reservaInventarioPT.count.mockResolvedValue(0);
@@ -459,13 +460,45 @@ describe('DespachoService', () => {
       expect(prisma.despachoPar.createMany.mock.calls[0][0].data).toHaveLength(5);
     });
 
+    it('lo escaneado que estaba libre en bodega se amarra al pedido sin quitarle a nadie', async () => {
+      prisma.ordenProduccion.findUnique
+        .mockResolvedValueOnce(opEscaneo(3))
+        .mockResolvedValueOnce({ estado: 'EN_PRODUCCION' })
+        .mockResolvedValueOnce(opEscaneo(5));
+      prisma.par.findMany.mockResolvedValue([parDe(1), parDe(2), parDe(3), parDe(4), parDe(5)]);
+      reasignacion.takeFreeEnTx.mockResolvedValue(2);
+      prisma.reservaInventarioPT.findMany.mockResolvedValueOnce([
+        { cantidad: 40, opLineaTalla: { opLinea: { op: { id: 77, oc: { paraStock: true } } } } },
+      ]);
+      await service.despachar({ opId: 1, parCodes: ['OF6-1', 'OF6-2', 'OF6-3', 'OF6-4', 'OF6-5'] }, operario);
+      expect(reasignacion.takeFreeEnTx.mock.calls[0].slice(1)).toEqual([
+        1, { productoConfiguradoId: 7, tallaId: 10, calidad: 'PRIMERA', quantity: 2 },
+      ]);
+      expect(reasignacion.moveEnTx).not.toHaveBeenCalled();
+      expect(prisma.despachoPar.createMany.mock.calls[0][0].data).toHaveLength(5);
+    });
+
+    it('si lo libre no alcanza, el resto se trae de otro pedido', async () => {
+      prisma.ordenProduccion.findUnique
+        .mockResolvedValueOnce(opEscaneo(2))
+        .mockResolvedValueOnce({ estado: 'EN_PRODUCCION' })
+        .mockResolvedValueOnce(opEscaneo(5));
+      prisma.par.findMany.mockResolvedValue([parDe(1), parDe(2), parDe(3), parDe(4), parDe(5)]);
+      reasignacion.takeFreeEnTx.mockResolvedValue(1);
+      prisma.reservaInventarioPT.findMany.mockResolvedValueOnce([
+        { cantidad: 40, opLineaTalla: { opLinea: { op: { id: 77, oc: { paraStock: true } } } } },
+      ]);
+      await service.despachar({ opId: 1, parCodes: ['OF6-1', 'OF6-2', 'OF6-3', 'OF6-4', 'OF6-5'] }, operario);
+      expect(reasignacion.moveEnTx.mock.calls[0][3]).toEqual(expect.objectContaining({ quantity: 2 }));
+    });
+
     it('400 si no hay otro pedido con pares reservados para completar lo escaneado', async () => {
       prisma.ordenProduccion.findUnique.mockResolvedValue(opEscaneo(3));
       prisma.par.findMany.mockResolvedValue([parDe(1), parDe(2), parDe(3), parDe(4)]);
       prisma.reservaInventarioPT.findMany.mockResolvedValueOnce([]);
       await expect(
         service.despachar({ opId: 1, parCodes: ['OF6-1', 'OF6-2', 'OF6-3', 'OF6-4'] }, operario),
-      ).rejects.toThrow(/no hay otros pedidos/);
+      ).rejects.toThrow(/no hay pares libres en bodega ni otros pedidos/);
       expect(prisma.despacho.create).not.toHaveBeenCalled();
     });
 
@@ -493,7 +526,14 @@ describe('DespachoService', () => {
     it('400 si un par ya salió en otro despacho', async () => {
       prisma.ordenProduccion.findUnique.mockResolvedValue(opEscaneo(12));
       prisma.par.findMany.mockResolvedValue([parDe(1, { despachoPar: { id: 4 } })]);
-      await expect(service.despachar({ opId: 1, parCodes: ['OF6-1'] }, operario)).rejects.toThrow(/ya salió/);
+      await expect(service.despachar({ opId: 1, parCodes: ['OF6-1'] }, operario)).rejects.toThrow(/ya salió en otro despacho/);
+      // Con el despacho a la vista, el aviso dice cuál fue y de qué pedido.
+      prisma.par.findMany.mockResolvedValue([
+        parDe(1, { despachoPar: { id: 4, despacho: { consecutivo: 4, op: { oc: { consecutivo: 44, cliente: { nombre: 'WAL DOTACIONES' } } } } } }),
+      ]);
+      await expect(service.despachar({ opId: 1, parCodes: ['OF6-1'] }, operario)).rejects.toThrow(
+        'El par OF6-0001 ya salió en DSP-4 (pedido OC-44, WAL DOTACIONES)',
+      );
     });
   });
 });

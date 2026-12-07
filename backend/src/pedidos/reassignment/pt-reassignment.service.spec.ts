@@ -198,6 +198,52 @@ describe('PtReassignmentService.reassign: pasar pares de A a B', () => {
   });
 });
 
+describe('PtReassignmentService.takeFreeEnTx: amarrar pares libres de bodega (despacho con escaneo)', () => {
+  const pedir = { productoConfiguradoId: 7, tallaId: 3, calidad: 'PRIMERA', quantity: 4 };
+  function conSaldos(saldos: any[], filas: any[] = [filaB()]) {
+    const { prisma, tx } = makePrisma(OPS, { 2: filas });
+    tx.inventarioPT.findMany = jest.fn().mockResolvedValue(saldos);
+    return { svc: new PtReassignmentService(prisma), tx };
+  }
+
+  it('reserva lo libre para el pedido, sube cantReservada y deja de programar lo recibido', async () => {
+    const { svc, tx } = conSaldos([{ id: 500, cantDisponible: 10, cantReservada: 4, bodega: { prioridad: 10 } }]);
+    expect(await svc.takeFreeEnTx(tx, 2, pedir)).toBe(4);
+    expect(tx.reservaInventarioPT.create).toHaveBeenCalledWith({ data: { opLineaTallaId: 20, inventarioPTId: 500, cantidad: 4 } });
+    expect(tx.inventarioPT.update).toHaveBeenCalledWith({ where: { id: 500 }, data: { cantReservada: { increment: 4 } } });
+    expect(tx.ordenProduccionLineaTalla.update).toHaveBeenCalledWith({
+      where: { id: 20 }, data: { cantAmarrada: { increment: 4 }, cantAProducir: { decrement: 4 } },
+    });
+    // No hay donante: no queda registro de traslado entre pedidos.
+    expect(tx.ptReassignment.create).not.toHaveBeenCalled();
+  });
+
+  it('toma solo lo que hay libre, de la bodega principal primero', async () => {
+    const { svc, tx } = conSaldos([
+      { id: 600, cantDisponible: 5, cantReservada: 3, bodega: { prioridad: 20 } },
+      { id: 500, cantDisponible: 8, cantReservada: 7, bodega: { prioridad: 10 } },
+    ]);
+    expect(await svc.takeFreeEnTx(tx, 2, pedir)).toBe(3);
+    expect(tx.reservaInventarioPT.create).toHaveBeenNthCalledWith(1, { data: { opLineaTallaId: 20, inventarioPTId: 500, cantidad: 1 } });
+    expect(tx.reservaInventarioPT.create).toHaveBeenNthCalledWith(2, { data: { opLineaTallaId: 20, inventarioPTId: 600, cantidad: 2 } });
+  });
+
+  it('sin nada libre devuelve 0 y no toca nada', async () => {
+    const { svc, tx } = conSaldos([{ id: 500, cantDisponible: 6, cantReservada: 6, bodega: { prioridad: 10 } }]);
+    expect(await svc.takeFreeEnTx(tx, 2, pedir)).toBe(0);
+    expect(tx.reservaInventarioPT.create).not.toHaveBeenCalled();
+    expect(tx.inventarioPT.update).not.toHaveBeenCalled();
+  });
+
+  it('no reserva más de lo que al pedido le falta', async () => {
+    const { svc, tx } = conSaldos(
+      [{ id: 500, cantDisponible: 10, cantReservada: 0, bodega: { prioridad: 10 } }],
+      [filaB({ cantAProducir: 2 })],
+    );
+    expect(await svc.takeFreeEnTx(tx, 2, pedir)).toBe(2);
+  });
+});
+
 describe('PtReassignmentService.release: liberar de A', () => {
   it('la reserva de A baja y el saldo reservado de la fila también: los pares quedan libres', async () => {
     const { prisma, tx } = makePrisma(OPS, { 1: [filaA()] });
