@@ -18,6 +18,14 @@ import { EscaneoError, ParEscaneado, planEscaneo, PlanEscaneo, TallaDelPedido } 
 
 const CAMBIO_EN_CURSO = 'El pedido cambió mientras se despachaba, vuelve a intentar';
 
+/** "DSP-8 (pedido OC-44, WAL DOTACIONES)": dónde salió un par, para el aviso de repetido. */
+function dondeSalio(dp: any): string | undefined {
+  const d = dp?.despacho;
+  if (!d?.consecutivo) return undefined;
+  const oc = d.op?.oc;
+  return `DSP-${d.consecutivo}` + (oc ? ` (pedido OC-${oc.consecutivo}, ${oc.cliente?.nombre ?? 'sin cliente'})` : '');
+}
+
 interface Usuario {
   sub: number;
   role: string;
@@ -75,7 +83,13 @@ export class DespachoService {
       where: { codigo: { in: codigos } },
       select: {
         id: true, codigo: true, productoConfiguradoId: true, tallaId: true, calidad: true,
-        estado: true, celulaActual: true, despachoPar: { select: { id: true } },
+        estado: true, celulaActual: true,
+        despachoPar: {
+          select: {
+            id: true,
+            despacho: { select: { consecutivo: true, op: { select: { oc: { select: { consecutivo: true, cliente: { select: { nombre: true } } } } } } } },
+          },
+        },
       },
     });
     const faltan = codigos.filter((c) => !pares.some((p: any) => p.codigo === c));
@@ -83,7 +97,7 @@ export class DespachoService {
       throw new BadRequestException(faltan.length > 1 ? `No existen los pares ${faltan.join(', ')}` : `No existe el par ${faltan[0]}`);
     const escaneados: ParEscaneado[] = pares.map((p: any) => ({
       parId: p.id, codigo: p.codigo, productoConfiguradoId: p.productoConfiguradoId, tallaId: p.tallaId,
-      calidad: p.calidad, estado: p.estado, celulaActual: p.celulaActual, yaDespachado: !!p.despachoPar,
+      calidad: p.calidad, estado: p.estado, celulaActual: p.celulaActual, yaDespachado: !!p.despachoPar, despachadoEn: dondeSalio(p.despachoPar),
     }));
     const tallas: TallaDelPedido[] = op.lineas.flatMap((l: any) =>
       l.tallas.map((t: any) => ({
@@ -124,7 +138,11 @@ export class DespachoService {
     const donantes = [...porOp.values()].sort(
       (a, b) => Number(b.op.oc.paraStock) - Number(a.op.oc.paraStock) || b.op.id - a.op.id,
     );
+    // Primero lo que está libre en bodega (sin reserva de nadie): no se le quita a ningún pedido.
     let resto = f.faltan;
+    resto -= await this.reasignacion.takeFreeEnTx(tx, op.id, {
+      productoConfiguradoId: f.productoConfiguradoId, tallaId: f.tallaId, calidad: f.calidad, quantity: resto,
+    });
     for (const d of donantes) {
       if (resto <= 0) break;
       const c = Math.min(resto, d.cantidad);
@@ -140,7 +158,7 @@ export class DespachoService {
     }
     if (resto > 0)
       throw new BadRequestException(
-        `Se escanearon ${f.faltan} pares de más para el pedido y no hay otros pedidos con pares reservados de esa talla para completarlos (faltan ${resto})`,
+        `Se escanearon ${f.faltan} pares que el pedido no tenía reservados, y no hay pares libres en bodega ni otros pedidos con pares reservados de esa talla para completarlos (faltan ${resto})`,
       );
   }
 
@@ -390,6 +408,11 @@ export class DespachoService {
         autorizadoPor: { select: { username: true } },
         lineas: {
           include: { productoConfigurado: true, talla: true, bodega: true },
+        },
+        // Los pares que se escanearon al cargar (los sin código no tienen registro por par).
+        pares: {
+          orderBy: { id: 'asc' },
+          select: { par: { select: { codigo: true, tallaId: true, productoConfiguradoId: true } } },
         },
       },
     });

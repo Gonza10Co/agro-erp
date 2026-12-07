@@ -34,6 +34,12 @@ type ItemTimeline =
                 <span class="badge" [class.badge-accent]="p.estado === 'TERMINADO'">{{ estadoLabel(p.estado) }}</span>
               }
             </div>
+            @if (p.despachoPar?.despacho; as d) {
+              <div class="cell-sub despachado">
+                <b>Despachado</b> en DSP-{{ d.consecutivo }} · {{ d.fecha | date:'dd/MM/yyyy HH:mm' }}
+                @if (d.op?.oc; as oc) { <br>Pedido OC-{{ oc.consecutivo }} · {{ oc.cliente?.nombre }} }
+              </div>
+            }
             @if (p.reponeA; as r) {
               <div class="cell-sub">Repone a
                 <a class="mono" [routerLink]="['/fabricacion/par', r.codigo]">{{ r.codigo }}</a>

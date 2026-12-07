@@ -190,6 +190,68 @@ export class PtReassignmentService {
   }
 
   /**
+   * Reserva para `toOpId` pares LIBRES de bodega (sin reserva de nadie), dentro de una
+   * transacción que ya existe. Lo usa el despacho con escaneo: si se carga un par que no
+   * estaba reservado para ningún pedido, no hay a quién quitárselo; simplemente se amarra.
+   * Devuelve cuántos pares tomó (puede ser menos de lo pedido, o cero).
+   */
+  async takeFreeEnTx(
+    tx: any,
+    toOpId: number,
+    dto: { productoConfiguradoId: number; tallaId: number; calidad: string; quantity: number },
+  ): Promise<number> {
+    const { productoConfiguradoId, tallaId } = dto;
+    const calidad = dto.calidad as Calidad;
+    await tx.$queryRaw`SELECT id FROM "OrdenProduccion" WHERE id = ${toOpId} FOR UPDATE`;
+    const to = await this.opViva(tx, toOpId);
+    await tx.$queryRaw`SELECT id FROM "InventarioPT" WHERE "productoConfiguradoId" = ${productoConfiguradoId} AND "tallaId" = ${tallaId} AND "calidad" = ${calidad}::"CalidadPT" ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT olt.id FROM "OrdenProduccionLineaTalla" olt JOIN "OrdenProduccionLinea" ol ON ol.id = olt."opLineaId" WHERE ol."opId" = ${toOpId} AND ol."productoConfiguradoId" = ${productoConfiguradoId} AND ol."calidad" = ${calidad}::"CalidadPT" AND olt."tallaId" = ${tallaId} ORDER BY olt.id FOR UPDATE`;
+
+    const saldos = await tx.inventarioPT.findMany({
+      where: { productoConfiguradoId, tallaId, calidad },
+      include: { bodega: true },
+    });
+    const libres = saldos
+      .map((s: any) => ({
+        reservaId: s.id,
+        opLineaTallaId: 0,
+        inventarioPTId: s.id,
+        cantidad: Math.max(s.cantDisponible - s.cantReservada, 0),
+        prioridad: s.bodega?.prioridad ?? 100,
+      }))
+      .filter((l: any) => l.cantidad > 0);
+    const hayLibre = libres.reduce((a: number, l: any) => a + l.cantidad, 0);
+    const filasB = await this.tallasDe(tx, to.id, productoConfiguradoId, tallaId, calidad);
+    const falta = filasB.reduce((a: number, f: any) => a + pendingOf(f), 0);
+    const quantity = Math.min(dto.quantity, hayLibre, falta);
+    if (quantity <= 0) return 0;
+
+    const plan = planMove(libres, filasB.map((f: any) => ({ opLineaTallaId: f.id, pending: pendingOf(f) })), quantity);
+    for (const g of plan.gives) {
+      const existente = await tx.reservaInventarioPT.findFirst({
+        where: { opLineaTallaId: g.opLineaTallaId, inventarioPTId: g.inventarioPTId },
+      });
+      if (existente)
+        await tx.reservaInventarioPT.update({ where: { id: existente.id }, data: { cantidad: { increment: g.cantidad } } });
+      else
+        await tx.reservaInventarioPT.create({
+          data: { opLineaTallaId: g.opLineaTallaId, inventarioPTId: g.inventarioPTId, cantidad: g.cantidad },
+        });
+      await tx.inventarioPT.update({ where: { id: g.inventarioPTId }, data: { cantReservada: { increment: g.cantidad } } });
+    }
+    // El pedido deja de programar lo que recibió hecho (igual que al recibir de otro pedido).
+    if (calidad === 'PRIMERA') {
+      const ocupados = await this.ocupadosEnPlanta(tx, to.id, productoConfiguradoId, tallaId);
+      for (const s of planShiftToStock(filasB, ocupados, quantity))
+        await tx.ordenProduccionLineaTalla.update({
+          where: { id: s.id },
+          data: { cantAmarrada: { increment: s.cantidad }, cantAProducir: { decrement: s.cantidad } },
+        });
+    }
+    return quantity;
+  }
+
+  /**
    * Para el diálogo: lo que la OP tiene reservado por producto × talla × calidad y,
    * para cada uno, los pedidos vivos que pueden recibirlo (tienen esa línea y les falta).
    */

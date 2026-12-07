@@ -23,6 +23,21 @@ describe('ParDetalleComponent', () => {
     return { fixture, http };
   }
 
+  it('un par que ya salió dice en qué despacho y para qué pedido', () => {
+    const { fixture, http } = setup();
+    http.expectOne('http://localhost:3001/fabricacion/par/OF5-0001').flush({
+      id: 9, codigo: 'OF5-0001', estado: 'TERMINADO', celulaActual: 'PT',
+      of: { consecutivo: 5 }, talla: { valor: 38 }, eventos: [], incidencias: [],
+      despachoPar: { despacho: { id: 3, consecutivo: 4, fecha: '2026-12-04T16:00:00Z', op: { consecutivo: 78, oc: { consecutivo: 44, cliente: { nombre: 'WAL DOTACIONES' } } } } },
+    });
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Despachado');
+    expect(text).toContain('DSP-4');
+    expect(text).toContain('OC-44');
+    expect(text).toContain('WAL DOTACIONES');
+  });
+
   it('muestra el QR del par y su recorrido de trazabilidad', () => {
     const { fixture, http } = setup();
     http.expectOne('http://localhost:3001/fabricacion/par/OF5-0001').flush({

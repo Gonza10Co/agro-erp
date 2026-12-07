@@ -19,6 +19,8 @@ export interface ParEscaneado {
   celulaActual: string;
   /** ¿Ya salió en otro despacho? */
   yaDespachado: boolean;
+  /** Dónde salió, para decirlo en el aviso: "DSP-8 (pedido OC-44, CLIENTE)". */
+  despachadoEn?: string;
 }
 
 export interface TallaDelPedido {
@@ -74,7 +76,7 @@ export function planEscaneo(
   const cuenta = new Map<number, number>();
   const asignacion: PlanEscaneo['asignacion'] = [];
   for (const p of pares) {
-    if (p.yaDespachado) throw new EscaneoError(`El par ${p.codigo} ya salió en otro despacho`);
+    if (p.yaDespachado) throw new EscaneoError(`El par ${p.codigo} ya salió en ${p.despachadoEn ?? 'otro despacho'}`);
     if (p.estado !== 'TERMINADO' || p.celulaActual !== 'PT')
       throw new EscaneoError(`El par ${p.codigo} todavía no está terminado en bodega (producto terminado)`);
     const t = porClave.get(`${p.productoConfiguradoId}|${p.tallaId}|${p.calidad}`);

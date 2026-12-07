@@ -1306,6 +1306,17 @@ export class FabricacionService {
         },
         reponeA: { select: { codigo: true } },
         repuestoPor: { select: { codigo: true } },
+        // Si ya salió de bodega: en qué despacho y para qué pedido (despacho con escaneo).
+        despachoPar: {
+          select: {
+            despacho: {
+              select: {
+                id: true, consecutivo: true, fecha: true,
+                op: { select: { consecutivo: true, oc: { select: { consecutivo: true, cliente: { select: { nombre: true } } } } } },
+              },
+            },
+          },
+        },
       },
     });
     if (!par) throw new NotFoundException(`Par ${codigo} no existe`);
