@@ -24,6 +24,13 @@ describe('etiqueta de la lengua', () => {
     expect(crudo).toContain('101');
   });
 
+  it('un nombre largo no se pierde: referencia y marca salen completas en dos renglones (Valen, 9-dic)', async () => {
+    const doc = await pdfEtiquetasLengua([{ ...lengua('OF17-0001', '40'), referencia: '105', marca: 'MILITAR MULTINAL' }]);
+    const crudo = doc.output();
+    expect(crudo).toContain('MILITAR');
+    expect(crudo).toContain('MULTINAL');
+  });
+
   it('el nombre del PDF lleva la talla cuando la tanda es de una sola', () => {
     expect(nombrePdfLenguas([lengua('OF19-0001', '39'), lengua('OF19-0002', '39')])).toBe('etiquetas-OF19-T39-2.pdf');
     expect(nombrePdfLenguas([lengua('OF19-0001', '39'), lengua('OF19-0040', '40')])).toBe('etiquetas-OF19-2.pdf');
