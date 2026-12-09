@@ -104,14 +104,32 @@ export async function pdfEtiquetasLengua(pares: ParNacido[]) {
     doc.text(p.codigo, centro, 14.5, { align: 'center' });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(4.5);
-    const detalle = [p.referencia, p.marca].filter(Boolean).join(' · ');
-    doc.splitTextToSize(detalle, anchoColumna).slice(0, 1).forEach((linea: string) => {
-      doc.text(linea, centro, 18, { align: 'center' });
-    });
+    lineasDetalle(doc, [p.referencia, p.marca].filter(Boolean).join(' · '), anchoColumna)
+      .forEach((linea, n, todas) => doc.text(linea, centro, todas.length > 1 ? 17.1 + n * 1.7 : 18, { align: 'center' }));
   });
 
   return doc;
+}
+
+/**
+ * Referencia y marca al pie de la lengua. Un nombre largo ("105 · MILITAR MULTINAL") no
+ * cabe en un renglón de 10 mm: antes se cortaba en "105 ·" y el nombre no salía (Valen,
+ * 9-dic). Ahora va en hasta dos renglones y, si ni así, se achica la letra.
+ */
+export function lineasDetalle(
+  doc: { setFontSize(n: number): unknown; splitTextToSize(t: string, w: number): string[] },
+  detalle: string, ancho: number,
+): string[] {
+  if (!detalle) return [];
+  let tam = 4.5;
+  doc.setFontSize(tam);
+  let lineas = doc.splitTextToSize(detalle, ancho);
+  while (lineas.length > 2 && tam > 3) {
+    tam -= 0.25;
+    doc.setFontSize(tam);
+    lineas = doc.splitTextToSize(detalle, ancho);
+  }
+  return lineas.slice(0, 2);
 }
 
 /** Baja la fuente desde `max` hasta que el texto quepa en `ancho` mm (sin pasar de `min`). */
