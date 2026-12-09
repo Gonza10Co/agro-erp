@@ -73,6 +73,38 @@ describe('OfListComponent', () => {
     http.verify();
   });
 
+  it('al tocar una talla salen sus códigos con dónde va cada uno, para reimprimir el que falte (Valen, 9-dic)', () => {
+    const { fixture, http } = setup();
+    const c = fixture.componentInstance;
+    c.verDetalle({ id: 1 } as any);
+    const par = (id: number, codigo: string, tallaId: number, estado = 'EN_PROCESO', celulaActual = 'GUARNICION') =>
+      ({ id, codigo, tallaId, productoConfiguradoId: 7, estado, celulaActual, talla: { valor: '40' }, productoConfigurado: null, linea: null });
+    http.expectOne('http://localhost:3001/fabricacion/of/1').flush({
+      id: 1, consecutivo: 17, estado: 'ABIERTA', fecha: '2026-12-09', op: { consecutivo: 30 },
+      programa: [
+        { productoConfiguradoId: 7, producto: 'MILITAR MULTINAL', productoCodigo: '105-108', tallaId: 40, talla: '40', programado: 3, nacidos: 2, terminados: 1 },
+        { productoConfiguradoId: 7, producto: 'MILITAR MULTINAL', productoCodigo: '105-108', tallaId: 41, talla: '41', programado: 1, nacidos: 1, terminados: 0 },
+      ],
+      pares: [par(1, 'OF17-0001', 40, 'TERMINADO'), par(2, 'OF17-0002', 40), par(3, 'OF17-0003', 41)],
+    });
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).not.toContain('OF17-0002');
+    (el.querySelectorAll('.det-fila')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    const filas = [...el.querySelectorAll('.cod-fila')].map((f) => f.textContent!.replace(/\s+/g, ' ').trim());
+    expect(filas.length).toBe(2); // solo la talla 40
+    expect(filas[0]).toContain('OF17-0001');
+    expect(filas[0]).toContain('Terminado');
+    expect(filas[0]).toContain('Caja'); // terminado: también el sticker de la caja
+    expect(filas[1]).toContain('Guarnición');
+    expect(filas[1]).not.toContain('Caja');
+
+    c.imprimirLengua('OF17-0002');
+    http.expectOne('http://localhost:3001/fabricacion/par/OF17-0002');
+    http.verify();
+  });
+
   it('dice que no existe cuando el código no aparece', () => {
     const { fixture, http } = setup();
     const c = fixture.componentInstance;

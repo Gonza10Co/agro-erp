@@ -4,8 +4,8 @@ import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FabricacionApi } from '../../core/api/fabricacion.api';
-import { OFDetalle, OFListItem, ParDetalle, LABEL_CELULA } from '../../core/api/models/fabricacion.models';
-import { descargarEtiquetasLengua, datosLenguaDePar } from './etiqueta-par-pdf';
+import { OFDetalle, OFDetallePar, OFListItem, ParDetalle, LABEL_CELULA } from '../../core/api/models/fabricacion.models';
+import { descargarEtiquetasLengua, datosLenguaDePar, datosCajaDePar, descargarStickerCaja, motivoFalloEtiqueta } from './etiqueta-par-pdf';
 import { agruparPrograma } from './programa-of';
 
 @Component({
@@ -83,20 +83,42 @@ import { agruparPrograma } from './programa-of';
                 @if (cargando()) {
                   <p class="cell-sub">Cargando…</p>
                 } @else {
+                  @if (errorImpresion()) { <p class="rp-error">{{ errorImpresion() }}</p> }
                   @for (g of grupos(); track g.productoConfiguradoId) {
                     <div class="det-prod">
                       <div class="det-prod-nombre">{{ g.producto }}</div>
                       <div class="cell-sub mono">{{ g.productoCodigo }}</div>
+                      <div class="cell-sub">Toca una talla para ver sus códigos y reimprimir el que falte.</div>
                     </div>
                     <table class="det-tabla">
                       <thead><tr><th>Talla</th><th class="num">Pares</th><th class="num">Nacidos</th></tr></thead>
                       <tbody>
                         @for (l of g.lineas; track l.tallaId) {
-                          <tr>
+                          <tr class="det-fila" [class.abierta]="tallaAbierta() === clave(g.productoConfiguradoId, l.tallaId)"
+                              [attr.aria-expanded]="tallaAbierta() === clave(g.productoConfiguradoId, l.tallaId)"
+                              (click)="verCodigos(g.productoConfiguradoId, l.tallaId)">
                             <td class="det-talla">{{ l.talla }}</td>
                             <td class="num">{{ l.programado }}</td>
                             <td class="num" [class.pendiente]="!l.nacidos">{{ l.nacidos }}</td>
                           </tr>
+                          @if (tallaAbierta() === clave(g.productoConfiguradoId, l.tallaId)) {
+                            <tr class="det-codigos"><td colspan="3">
+                              @for (p of paresDe(g.productoConfiguradoId, l.tallaId); track p.id) {
+                                <div class="cod-fila" [class.cod-fuera]="p.estado === 'DADO_DE_BAJA' || p.estado === 'CANCELADO'">
+                                  <span class="mono cod">{{ p.codigo }}</span>
+                                  <span class="cell-sub cod-donde">{{ dondeEsta(p) }}</span>
+                                  <button class="btn btn-ghost btn-sm" type="button" [disabled]="imprimiendo() === p.codigo"
+                                          [attr.aria-label]="'Etiqueta de la lengua de ' + p.codigo" (click)="imprimirLengua(p.codigo)">Lengua</button>
+                                  @if (p.estado === 'TERMINADO') {
+                                    <button class="btn btn-ghost btn-sm" type="button" [disabled]="imprimiendo() === p.codigo"
+                                            [attr.aria-label]="'Sticker de la caja de ' + p.codigo" (click)="imprimirCaja(p.codigo)">Caja</button>
+                                  }
+                                </div>
+                              } @empty {
+                                <p class="cell-sub">Todavía no ha nacido ningún par de esta talla.</p>
+                              }
+                            </td></tr>
+                          }
                         }
                       </tbody>
                       <tfoot><tr><th>Total</th><th class="num">{{ g.programado }}</th><th class="num">{{ g.nacidos }}</th></tr></tfoot>
@@ -148,6 +170,13 @@ import { agruparPrograma } from './programa-of';
     .det-tabla .num{text-align:right;font-variant-numeric:tabular-nums}
     .det-tabla .pendiente{color:var(--text-subtle)}
     .det-talla{font-weight:var(--fw-bold)}
+    .det-fila{cursor:pointer}
+    .det-fila:hover td,.det-fila.abierta td{background:var(--inset)}
+    .det-codigos td{padding:var(--sp-2) 0 var(--sp-3)}
+    .cod-fila{display:flex;align-items:center;gap:var(--sp-2);padding:2px 0}
+    .cod{font-weight:var(--fw-bold);min-width:88px}
+    .cod-donde{flex:1;min-width:0}
+    .cod-fuera .cod{text-decoration:line-through;color:var(--text-subtle)}
     .det-tabla tfoot th{border-bottom:0;border-top:var(--bw) solid var(--border);padding-top:var(--sp-2);color:var(--text);font-weight:var(--fw-bold)}
     @media (max-width:900px){
       .split{flex-direction:column}
@@ -173,6 +202,43 @@ export class OfListComponent implements OnInit {
   cargando = signal(false);
   grupos = computed(() => agruparPrograma(this.detalle()?.programa));
 
+  // Valen, 9-dic: "si no sé cuál sticker me falta, ¿cómo lo encuentro?". Al tocar una
+  // talla salen los códigos de esa talla con dónde va cada uno, y cada uno se reimprime.
+  tallaAbierta = signal<string | null>(null);
+  imprimiendo = signal<string | null>(null);
+  errorImpresion = signal('');
+  clave = (pc: number, talla: number) => `${pc}-${talla}`;
+  verCodigos(pc: number, talla: number): void {
+    const k = this.clave(pc, talla);
+    this.tallaAbierta.set(this.tallaAbierta() === k ? null : k);
+  }
+  paresDe(pc: number, talla: number): OFDetallePar[] {
+    return (this.detalle()?.pares ?? []).filter((p) => p.productoConfiguradoId === pc && p.tallaId === talla);
+  }
+  dondeEsta(p: OFDetallePar): string {
+    if (p.estado === 'TERMINADO') return 'Terminado';
+    if (p.estado === 'DADO_DE_BAJA') return 'Dado de baja';
+    if (p.estado === 'CANCELADO') return 'Cancelado';
+    return LABEL_CELULA[p.celulaActual];
+  }
+  imprimirLengua(codigo: string): void {
+    this.conPar(codigo, (p) => descargarEtiquetasLengua([datosLenguaDePar(p)]));
+  }
+  imprimirCaja(codigo: string): void {
+    this.conPar(codigo, (p) => descargarStickerCaja(datosCajaDePar(p)));
+  }
+  /** La etiqueta necesita el par completo (marca, color, pedido): se pide por código. */
+  private conPar(codigo: string, imprimir: (p: ParDetalle) => Promise<void>): void {
+    if (this.imprimiendo()) return;
+    this.imprimiendo.set(codigo); this.errorImpresion.set('');
+    this.api.par(codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (p) => imprimir(p)
+        .catch((e) => this.errorImpresion.set(motivoFalloEtiqueta(e, 'generar la etiqueta')))
+        .finally(() => this.imprimiendo.set(null)),
+      error: () => { this.imprimiendo.set(null); this.errorImpresion.set(`No se pudo traer el par ${codigo}`); },
+    });
+  }
+
   ngOnInit(): void {
     this.api.listarOF().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (o) => this.ofs.set(o),
@@ -196,6 +262,7 @@ export class OfListComponent implements OnInit {
   }
 
   cerrarDetalle(): void {
+    this.tallaAbierta.set(null);
     this.abierta.set(null);
     this.detalle.set(null);
   }

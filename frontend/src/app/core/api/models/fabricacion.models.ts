@@ -35,6 +35,8 @@ export interface OFDetallePar {
   talla: { valor: string };
   productoConfigurado: { codigo: string; nombreComercial: string } | null;
   linea: { codigo: string; nombre: string } | null;
+  productoConfiguradoId?: number;
+  tallaId?: number;
 }
 
 /** Lo programado por producto × talla contra lo que va naciendo y terminando. */
