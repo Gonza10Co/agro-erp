@@ -103,6 +103,20 @@ import { agruparPrograma } from './programa-of';
                           </tr>
                           @if (tallaAbierta() === clave(g.productoConfiguradoId, l.tallaId)) {
                             <tr class="det-codigos"><td colspan="3">
+                              @if (sinEscanearDe(g.productoConfiguradoId, l.tallaId); as pend) {
+                                @if (pend.length) {
+                                  <p class="cell-sub cod-pista">Impresas sin escanear: si una bota de esta talla quedó sin sticker, es una de estas.</p>
+                                  @for (e of pend; track e.codigo) {
+                                    <div class="cod-fila cod-pend">
+                                      <span class="mono cod">{{ e.codigo }}</span>
+                                      <span class="cell-sub cod-donde">Impresa, sin escanear</span>
+                                      <button class="btn btn-ghost btn-sm" type="button" [disabled]="imprimiendo() === e.codigo"
+                                              [attr.aria-label]="'Etiqueta de la lengua de ' + e.codigo" (click)="imprimirReservada(e.codigo)">Lengua</button>
+                                    </div>
+                                  }
+                                  @if (paresDe(g.productoConfiguradoId, l.tallaId).length) { <p class="cell-sub cod-pista">Ya escaneadas:</p> }
+                                }
+                              }
                               @for (p of paresDe(g.productoConfiguradoId, l.tallaId); track p.id) {
                                 <div class="cod-fila" [class.cod-fuera]="p.estado === 'DADO_DE_BAJA' || p.estado === 'CANCELADO'">
                                   <span class="mono cod">{{ p.codigo }}</span>
@@ -115,7 +129,9 @@ import { agruparPrograma } from './programa-of';
                                   }
                                 </div>
                               } @empty {
-                                <p class="cell-sub">Todavía no ha nacido ningún par de esta talla.</p>
+                                @if (!sinEscanearDe(g.productoConfiguradoId, l.tallaId).length) {
+                                  <p class="cell-sub">Todavía no hay etiquetas de esta talla.</p>
+                                }
                               }
                             </td></tr>
                           }
@@ -176,6 +192,8 @@ import { agruparPrograma } from './programa-of';
     .cod-fila{display:flex;align-items:center;gap:var(--sp-2);padding:2px 0}
     .cod{font-weight:var(--fw-bold);min-width:88px}
     .cod-donde{flex:1;min-width:0}
+    .cod-pista{margin:var(--sp-1) 0}
+    .cod-pend .cod-donde{color:var(--warning, var(--text))}
     .cod-fuera .cod{text-decoration:line-through;color:var(--text-subtle)}
     .det-tabla tfoot th{border-bottom:0;border-top:var(--bw) solid var(--border);padding-top:var(--sp-2);color:var(--text);font-weight:var(--fw-bold)}
     @media (max-width:900px){
@@ -214,6 +232,27 @@ export class OfListComponent implements OnInit {
   }
   paresDe(pc: number, talla: number): OFDetallePar[] {
     return (this.detalle()?.pares ?? []).filter((p) => p.productoConfiguradoId === pc && p.tallaId === talla);
+  }
+  // Valen, 9-dic (2.º audio): el sticker perdido nunca se escaneó, así que no es un par:
+  // es una etiqueta impresa por adelantado que sigue pendiente. Esas van primero.
+  sinEscanearDe(pc: number, talla: number) {
+    return (this.detalle()?.etiquetasReservadas ?? []).filter((e) => e.productoConfiguradoId === pc && e.tallaId === talla);
+  }
+  /** La etiqueta pendiente no tiene par todavía: sus datos salen de las reservadas de la OF. */
+  imprimirReservada(codigo: string): void {
+    const of = this.abierta();
+    if (this.imprimiendo() || of == null) return;
+    this.imprimiendo.set(codigo); this.errorImpresion.set('');
+    this.api.etiquetasReservadas(of).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        const e = r.etiquetas.find((x) => x.codigo === codigo);
+        if (!e) { this.imprimiendo.set(null); this.errorImpresion.set(`La etiqueta ${codigo} ya se escaneó: recarga la orden`); return; }
+        descargarEtiquetasLengua([e])
+          .catch((err) => this.errorImpresion.set(motivoFalloEtiqueta(err, 'generar la etiqueta')))
+          .finally(() => this.imprimiendo.set(null));
+      },
+      error: () => { this.imprimiendo.set(null); this.errorImpresion.set(`No se pudo traer la etiqueta ${codigo}`); },
+    });
   }
   dondeEsta(p: OFDetallePar): string {
     if (p.estado === 'TERMINADO') return 'Terminado';

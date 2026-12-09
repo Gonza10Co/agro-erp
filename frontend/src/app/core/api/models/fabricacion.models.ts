@@ -63,6 +63,8 @@ export interface OFDetalle {
   op: { consecutivo: number };
   pares: OFDetallePar[];
   programa?: ProgramaOfLinea[];
+  /** Etiquetas impresas por adelantado que todavía no se escanean (el par no ha nacido). */
+  etiquetasReservadas?: { codigo: string; productoConfiguradoId: number; tallaId: number }[];
 }
 
 /**
