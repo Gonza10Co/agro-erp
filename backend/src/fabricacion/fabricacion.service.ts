@@ -1093,7 +1093,9 @@ export class FabricacionService {
         // Etiquetas impresas por adelantado que no han nacido: ocupan cupo de la talla.
         etiquetasReservadas: {
           where: { parId: null, anulada: false },
-          select: { productoConfiguradoId: true, tallaId: true },
+          // El código, para que la oficina vea cuál etiqueta impresa sigue sin escanear.
+          select: { codigo: true, productoConfiguradoId: true, tallaId: true },
+          orderBy: { codigo: 'asc' },
         },
       },
     });

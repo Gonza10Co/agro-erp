@@ -105,6 +105,35 @@ describe('OfListComponent', () => {
     http.verify();
   });
 
+  it('el sticker perdido sale primero como impresa sin escanear y se reimprime (Valen, 9-dic)', () => {
+    const { fixture, http } = setup();
+    const c = fixture.componentInstance;
+    c.verDetalle({ id: 1 } as any);
+    http.expectOne('http://localhost:3001/fabricacion/of/1').flush({
+      id: 1, consecutivo: 17, estado: 'ABIERTA', fecha: '2026-12-09', op: { consecutivo: 30 },
+      programa: [{ productoConfiguradoId: 7, producto: 'MILITAR MULTINAL', productoCodigo: '105-108', tallaId: 40, talla: '40', programado: 3, nacidos: 1, reservados: 2, terminados: 0 }],
+      pares: [{ id: 1, codigo: 'OF17-0001', tallaId: 40, productoConfiguradoId: 7, estado: 'EN_PROCESO', celulaActual: 'GUARNICION' }],
+      etiquetasReservadas: [
+        { codigo: 'OF17-0002', productoConfiguradoId: 7, tallaId: 40 },
+        { codigo: 'OF17-0003', productoConfiguradoId: 7, tallaId: 41 },
+      ],
+    });
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('.det-fila')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    const filas = [...el.querySelectorAll('.cod-fila')].map((f) => f.textContent!.replace(/\s+/g, ' ').trim());
+    expect(filas.length).toBe(2); // la pendiente de la talla 40 y el par escaneado
+    expect(filas[0]).toContain('OF17-0002');
+    expect(filas[0]).toContain('Impresa, sin escanear');
+    expect(filas[1]).toContain('OF17-0001');
+
+    c.imprimirReservada('OF17-0002');
+    http.expectOne('http://localhost:3001/fabricacion/of/1/etiquetas-reservadas').flush({ etiquetas: [] });
+    expect(c.errorImpresion()).toContain('ya se escaneó');
+    http.verify();
+  });
+
   it('dice que no existe cuando el código no aparece', () => {
     const { fixture, http } = setup();
     const c = fixture.componentInstance;
