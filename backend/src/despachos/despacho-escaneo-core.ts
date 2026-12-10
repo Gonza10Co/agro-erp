@@ -27,6 +27,8 @@ export interface TallaDelPedido {
   opLineaTallaId: number;
   productoConfiguradoId: number;
   tallaId: number;
+  /** La talla como la lee la gente (41). `tallaId` es el id interno: nunca va en un aviso. */
+  talla?: number;
   calidad: 'PRIMERA' | 'SEGUNDA';
   cantAmarrada?: number | null;
   cantAProducir?: number | null;
@@ -101,14 +103,18 @@ export function planEscaneo(
 
   const lines: PlanEscaneo['lines'] = [];
   const faltantes: Faltante[] = [];
+  const pasadas: string[] = [];
   for (const t of tallas) {
     const n = cuenta.get(t.opLineaTallaId) ?? 0;
     if (n === 0) continue;
     const resta = needOf(t) - dispatchedOf(t);
-    if (n > resta)
-      throw new EscaneoError(
-        `De la talla ${t.tallaId} salen ${n} pares y al pedido solo le faltan ${Math.max(resta, 0)} por despachar`,
+    if (n > resta) {
+      const falta = Math.max(resta, 0);
+      pasadas.push(
+        `De ${t.talla != null ? `la talla ${t.talla}` : 'una talla'} salen ${n} pares y al pedido solo le faltan ${falta} por despachar: sobran ${n - falta}`,
       );
+      continue;
+    }
     lines.push({ opLineaTallaId: t.opLineaTallaId, quantity: n });
     if (n > t.reservado)
       faltantes.push({
@@ -119,5 +125,6 @@ export function planEscaneo(
         faltan: n - t.reservado,
       });
   }
+  if (pasadas.length) throw new EscaneoError(pasadas.join('. '));
   return { lines, faltantes, asignacion };
 }
