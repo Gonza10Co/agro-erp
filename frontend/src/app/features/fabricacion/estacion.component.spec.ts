@@ -1,7 +1,7 @@
 import { TestBed, fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { EstacionComponent, CLAVE_CONFIG, CLAVE_STICKERS_EN_VUELO, CLAVE_STICKERS_PENDIENTES, guardarConfig, leerConfig } from './estacion.component';
+import { EstacionComponent, CLAVE_CONFIG, CLAVE_STICKERS_EN_VUELO, CLAVE_STICKERS_PENDIENTES, MAX_STICKER_LATE_MS, guardarConfig, leerConfig } from './estacion.component';
 import { AuthService } from '../../core/auth/auth.service';
 import { environment } from '../../../environments/environment';
 import { CLAVE_PENDIENTES, CLAVE_RECHAZADOS, ESPERA_SERVIDOR_MS, OfflineScanQueueService } from '../../core/offline/offline-scan-queue.service';
@@ -791,27 +791,56 @@ describe('EstacionComponent: sticker de la caja al escanear', () => {
     tick(1000);
   }));
 
-  it('sin señal no imprime: el par queda con su botón para después', fakeAsync(() => {
-    const ctx = enPT(true);
-    ctx.comp.codigo = 'OF1-0004';
+  /** Escanea sin señal, sincroniza después de `demora` y deja el par aceptado por el servidor. */
+  function sincronizado(ctx: ReturnType<typeof enPT>, codigo: string, demora: number) {
+    ctx.comp.codigo = codigo;
     ctx.comp.escanear();
-    sinRed(ctx.http.expectOne(`${BASE}/par/OF1-0004/avanzar`));
+    sinRed(ctx.http.expectOne(`${BASE}/par/${codigo}/avanzar`));
     flushMicrotasks();
     ctx.fixture.detectChanges();
     expect(ctx.imprimir).not.toHaveBeenCalled();
-    expect(ctx.comp.stickersPendientes()).toEqual(['OF1-0004']);
-    expect((ctx.fixture.nativeElement as HTMLElement).querySelector('.stickers-pend')?.textContent).toContain('OF1-0004');
-
-    // Al sincronizar tampoco sale sola (el operario ya está en otro par).
+    expect(ctx.comp.stickersPendientes()).toEqual([codigo]);
+    expect((ctx.fixture.nativeElement as HTMLElement).querySelector('.stickers-pend')?.textContent).toContain(codigo);
+    const real = Date.now();
+    const reloj = spyOn(Date, 'now').and.returnValue(real + demora);
     void ctx.cola.sincronizar();
     flushMicrotasks();
-    ctx.http.expectOne(`${BASE}/par/OF1-0004/avanzar`).flush(terminado('OF1-0004'));
+    ctx.http.expectOne(`${BASE}/par/${codigo}/avanzar`).flush(terminado(codigo));
     flushMicrotasks();
+    reloj.and.callThrough();
+  }
+
+  it('micro-corte: al volver la señal el sticker sale solo y el aviso deja de decir "sin señal"', fakeAsync(() => {
+    const ctx = enPT(true);
+    sincronizado(ctx, 'OF1-0004', 80_000);
+    ctx.http.expectOne(`${BASE}/par/OF1-0004`).flush(par('OF1-0004'));
+    flushMicrotasks();
+    expect(ctx.imprimir).toHaveBeenCalledTimes(1);
+    expect(ctx.comp.stickersPendientes()).toEqual([]);
+    expect(ctx.comp.resultado()?.titulo).toBe('OF1-0004 terminado ✓');
+    tick(1000);
+    ctx.http.verify();
+  }));
+
+  it('micro-corte: si la impresora falla al volver la señal, el par regresa a pendientes', fakeAsync(() => {
+    const ctx = enPT(true);
+    ctx.imprimir.and.resolveTo({ via: 'ninguna', motivo: 'x' });
+    sincronizado(ctx, 'OF1-0006', 5_000);
+    ctx.http.expectOne(`${BASE}/par/OF1-0006`).flush(par('OF1-0006'));
+    flushMicrotasks();
+    expect(ctx.comp.stickersPendientes()).toEqual(['OF1-0006']);
+    tick(1000);
+  }));
+
+  it('corte largo: no sale una ráfaga de stickers, el par queda con su botón', fakeAsync(() => {
+    const ctx = enPT(true);
+    sincronizado(ctx, 'OF1-0005', MAX_STICKER_LATE_MS + 1_000);
     expect(ctx.imprimir).not.toHaveBeenCalled();
+    expect(ctx.comp.stickersPendientes()).toEqual(['OF1-0005']);
 
     // El botón la imprime y la saca de la lista.
-    void ctx.comp.imprimirSticker('OF1-0004');
-    ctx.http.expectOne(`${BASE}/par/OF1-0004`).flush(par('OF1-0004'));
+    void ctx.comp.imprimirSticker('OF1-0005');
+    ctx.http.expectOne(`${BASE}/par/OF1-0005`).flush(par('OF1-0005'));
     flushMicrotasks();
     expect(ctx.imprimir).toHaveBeenCalledTimes(1);
     expect(ctx.comp.stickersPendientes()).toEqual([]);

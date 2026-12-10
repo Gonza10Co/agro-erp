@@ -19,7 +19,7 @@ import {
 import { agruparPrograma } from './programa-of';
 import { normalizarCodigoPar } from './codigo-par';
 import { mantenerPantallaEncendida } from './pantalla-encendida';
-import { OfflineScanQueueService, ResultadoPistolazo, esFalloDeRed } from '../../core/offline/offline-scan-queue.service';
+import { PistolazoPendiente, OfflineScanQueueService, ResultadoPistolazo, esFalloDeRed } from '../../core/offline/offline-scan-queue.service';
 import { conRespaldoLocal } from '../../core/offline/respaldo-local';
 import { sonar } from '../../core/pistola/sonido-pistola';
 
@@ -32,6 +32,8 @@ interface Resultado {
   detalle?: string;
   /** Código del par para reimprimir el sticker de la caja (solo al terminar en PT). */
   sticker?: string;
+  /** Pistolazo guardado sin señal: al sincronizar, este aviso se cambia por el resultado real. */
+  queuedScanId?: string;
   /** Código de la reposición que acaba de nacer: hay que imprimirle la lengua. */
   lengua?: string;
   /** Pares de la tanda que acaba de nacer: para volver a imprimirlos si la descarga falló. */
@@ -85,6 +87,13 @@ function recuperarPendientes(): string[] {
 
 /** Fallos de impresión seguidos a partir de los cuales el automático deja de bajar PDF. */
 export const MAX_DESCARGAS_SEGUIDAS = 2;
+
+/**
+ * Un par escaneado sin señal saca su sticker solo al sincronizar si pasó menos de esto
+ * (Valen, 2026-12-10: micro-cortes de segundos en PT). Tras un corte largo las cajas ya
+ * van lejos y saldría una ráfaga de stickers sin caja al frente: quedan como botón.
+ */
+export const MAX_STICKER_LATE_MS = 3 * 60_000;
 
 /** Nacer pares sin señal no se puede: el código lo da el servidor. */
 const SIN_RED_NACER =
@@ -919,13 +928,14 @@ export class EstacionComponent implements OnInit, OnDestroy {
     }
     // Aceptado en la tablet: el contador sube ya; el servidor lo corrige al sincronizar.
     this.hoy.update((h) => h + 1);
-    // En PT ese par termina al sincronizar: su sticker no sale solo, queda el botón.
+    // En PT ese par termina al sincronizar: mientras tanto queda el botón (ver printLateSticker).
     if (this.stickerAuto()) this.agregarPendiente(cod);
     const n = r.pendientes;
     const cuantos = `${n} ${n === 1 ? 'pendiente' : 'pendientes'}`;
     this.resultado.set({
       ok: true,
       titulo: `${cod} guardado ✓`,
+      queuedScanId: r.item.id,
       detalle: r.porque === 'sin-red' || !this.enLinea()
         ? `Sin señal: se envía solo cuando vuelva (${cuantos})`
         : `Guardado, se envía en segundo plano (${cuantos})`,
@@ -935,7 +945,11 @@ export class EstacionComponent implements OnInit, OnDestroy {
   /** Lo que pasa con la cola mientras la pantalla está abierta. */
   private escucharCola(): void {
     this.cola.aceptado$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ item, resultado }) => {
-      if (item.estacion === this.config()?.estacion) this.hoy.set(resultado.avance.hoy);
+      if (item.estacion !== this.config()?.estacion) return;
+      this.hoy.set(resultado.avance.hoy);
+      // Si en pantalla sigue "guardado, sin señal" de ese par, se cambia por lo que respondió el servidor.
+      if (this.resultado()?.queuedScanId === item.id) this.resultado.set(this.resumen(resultado));
+      this.printLateSticker(item, resultado);
     });
     this.cola.rechazo$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((r) => {
       if (r.estacion === this.config()?.estacion) this.hoy.update((h) => Math.max(0, h - 1));
@@ -943,6 +957,15 @@ export class EstacionComponent implements OnInit, OnDestroy {
       sonar('error');
       this.resultado.set({ ok: false, titulo: `${r.codigo} no quedó al sincronizar`, detalle: r.motivo });
     });
+  }
+
+  /** El pistolazo guardado llegó al servidor: su sticker sale solo si el corte fue corto. */
+  private printLateSticker(item: PistolazoPendiente, r: AvanceResultado): void {
+    // Si ya no está en pendientes, lo imprimieron con el botón.
+    if (!this.stickerAuto() || !r.avance.terminado || !this.stickersPendientes().includes(r.codigo)) return;
+    if (Date.now() - new Date(item.scannedAt).getTime() > MAX_STICKER_LATE_MS) return;
+    this.quitarPendiente(r.codigo);
+    this.imprimirStickerAuto(r.codigo);
   }
 
   descartarRechazo(id: string): void {
