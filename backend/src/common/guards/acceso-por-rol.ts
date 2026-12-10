@@ -39,6 +39,8 @@ export const LISTA_BLANCA_ROL: Readonly<Record<string, readonly ReglaAcceso[]>> 
     { metodos: ['GET'], ruta: /^\/fabricacion\/par\/[^/]+$/ },
     // Lo que carga la pantalla de estación: estaciones, operarios y máquinas de su célula.
     { metodos: ['GET'], ruta: /^\/fabricacion\/(estaciones|operarios|maquinas)\/?$/ },
+    // Los stickers de caja de lo que viene hacia PT, para imprimir aunque se caiga la señal.
+    { metodos: ['GET'], ruta: /^\/fabricacion\/box-labels\/?$/ },
     // TV de planta, tableros (por estación y por órdenes) y producción por día.
     { metodos: ['GET'], ruta: /^\/fabricacion\/(hoy|tablero|tablero-resumen|tablero-ordenes|production-by-day)\/?$/ },
     // Preparación: elige la OF, nace la tanda e imprime etiquetas por adelantado.

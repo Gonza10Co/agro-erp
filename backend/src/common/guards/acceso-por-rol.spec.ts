@@ -75,6 +75,7 @@ describe('ESTACION (la tablet de la estación)', () => {
     expect(rolPuedeLlamar('ESTACION', 'GET', '/fabricacion/operarios')).toBe(true);
     expect(rolPuedeLlamar('ESTACION', 'GET', '/fabricacion/maquinas?celula=INYECCION')).toBe(true);
     expect(rolPuedeLlamar('ESTACION', 'GET', '/fabricacion/hoy')).toBe(true);
+    expect(rolPuedeLlamar('ESTACION', 'GET', '/fabricacion/box-labels')).toBe(true);
     expect(rolPuedeLlamar('ESTACION', 'GET', '/fabricacion/tablero')).toBe(true);
     expect(rolPuedeLlamar('ESTACION', 'GET', '/fabricacion/tablero-resumen')).toBe(true);
     expect(rolPuedeLlamar('ESTACION', 'GET', '/fabricacion/tablero-ordenes')).toBe(true);

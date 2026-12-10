@@ -1,4 +1,4 @@
-import { finalize } from 'rxjs';
+import { Observable, finalize, of } from 'rxjs';
 import { Component, DestroyRef, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -14,8 +14,9 @@ import { puedeVerSeccion } from '../../core/auth/modulos';
 import { LectorCamara, abrirLectorCamara, hayCamara } from './lector-camara';
 import {
   descargarEtiquetasLengua, descargarStickerCaja, datosCajaDePar, datosLenguaDePar,
-  motivoFalloEtiqueta, precargarGeneradorEtiquetas, printBoxLabel,
+  BoxLabelSource, motivoFalloEtiqueta, precargarGeneradorEtiquetas, printBoxLabel,
 } from './etiqueta-par-pdf';
+import { BoxLabelCacheService } from './box-label-cache.service';
 import { agruparPrograma } from './programa-of';
 import { normalizarCodigoPar } from './codigo-par';
 import { mantenerPantallaEncendida } from './pantalla-encendida';
@@ -509,6 +510,8 @@ export class EstacionComponent implements OnInit, OnDestroy {
   private readonly destroyRef = inject(DestroyRef);
   private readonly zone = inject(NgZone);
   private readonly cola = inject(OfflineScanQueueService);
+  /** Stickers de lo que viene hacia PT, guardados acá para imprimir aunque no haya señal. */
+  private readonly labelCache = inject(BoxLabelCacheService);
 
   // Modo sin internet (2026-11-21): lo guardado en la tablet y lo rechazado al sincronizar.
   readonly pendientes = this.cola.pendientes;
@@ -641,6 +644,7 @@ export class EstacionComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.soltarPantalla();
+    this.labelCache.stop();
     void this.cerrarCamara();
   }
 
@@ -695,6 +699,8 @@ export class EstacionComponent implements OnInit, OnDestroy {
     if (!est) return;
     if (!this.operarios().length) this.onEstacionActual(est);
     this.hoyListo.set(false);
+    if (this.stickerAuto()) this.labelCache.start();
+    else this.labelCache.stop();
     this.api.hoy().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (h) => {
         this.hoy.set(h.estaciones.find((e) => e.codigo === est.codigo)?.hoy ?? 0);
@@ -916,6 +922,7 @@ export class EstacionComponent implements OnInit, OnDestroy {
       this.hoy.set(r.resultado.avance.hoy);
       this.resultado.set(this.resumen(r.resultado));
       const a = r.resultado.avance;
+      this.labelCache.setQuality(r.resultado.codigo, a.calidad);
       // Solo lo que el servidor acaba de terminar: ni un reintento idempotente ni lo encolado.
       if (this.stickerAuto() && a.terminado && !a.repetido) this.imprimirStickerAuto(r.resultado.codigo);
       // Nació una impresa por adelantado: los números de la OF cambiaron.
@@ -928,18 +935,23 @@ export class EstacionComponent implements OnInit, OnDestroy {
     }
     // Aceptado en la tablet: el contador sube ya; el servidor lo corrige al sincronizar.
     this.hoy.update((h) => h + 1);
-    // En PT ese par termina al sincronizar: mientras tanto queda el botón (ver printLateSticker).
-    if (this.stickerAuto()) this.agregarPendiente(cod);
+    // En PT el sticker sale de una con los datos guardados: empaque no para a esperar la señal.
+    // Si ese par no está guardado queda el botón y sale al sincronizar (ver printLateSticker).
+    // Con un reproceso encima se espera al servidor: él dice si el par termina.
+    const printNow = this.stickerAuto() && !r.item.dano && !!this.labelCache.get(cod);
+    if (this.stickerAuto() && !printNow) this.agregarPendiente(cod);
     const n = r.pendientes;
     const cuantos = `${n} ${n === 1 ? 'pendiente' : 'pendientes'}`;
     this.resultado.set({
       ok: true,
       titulo: `${cod} guardado ✓`,
       queuedScanId: r.item.id,
-      detalle: r.porque === 'sin-red' || !this.enLinea()
+      detalle: (printNow ? 'El sticker sale ya. ' : '') + (r.porque === 'sin-red' || !this.enLinea()
         ? `Sin señal: se envía solo cuando vuelva (${cuantos})`
-        : `Guardado, se envía en segundo plano (${cuantos})`,
+        : `Guardado, se envía en segundo plano (${cuantos})`),
+      sticker: printNow ? cod : undefined,
     });
+    if (printNow) this.imprimirStickerAuto(cod);
   }
 
   /** Lo que pasa con la cola mientras la pantalla está abierta. */
@@ -955,7 +967,8 @@ export class EstacionComponent implements OnInit, OnDestroy {
       if (r.estacion === this.config()?.estacion) this.hoy.update((h) => Math.max(0, h - 1));
       this.quitarPendiente(r.codigo);
       sonar('error');
-      this.resultado.set({ ok: false, titulo: `${r.codigo} no quedó al sincronizar`, detalle: r.motivo });
+      const printed = this.impresosAuto.has(r.codigo) ? ' · Su sticker ya salió: aparta esa caja.' : '';
+      this.resultado.set({ ok: false, titulo: `${r.codigo} no quedó al sincronizar`, detalle: r.motivo + printed });
     });
   }
 
@@ -1078,10 +1091,16 @@ export class EstacionComponent implements OnInit, OnDestroy {
     this.resultado.update((r) => (r ? { ...r, errorImpresion: motivo } : { ok: false, titulo: 'La etiqueta no salió', detalle: motivo }));
   }
 
+  /** Los datos del sticker: los guardados en este computador o, si no está, los del servidor. */
+  private boxLabel(codigo: string): Observable<BoxLabelSource> {
+    const saved = this.labelCache.get(codigo);
+    return saved ? of(saved) : this.api.par(codigo);
+  }
+
   /** Botón "Imprimir sticker de la caja": a la impresora; si falla, baja el PDF. */
   imprimirSticker(codigo: string): Promise<void> {
     return new Promise((fin) => {
-      this.api.par(codigo).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => fin())).subscribe({
+      this.boxLabel(codigo).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => fin())).subscribe({
         next: (p) => {
           this.stickers.imprimir(datosCajaDePar(p))
             .then((r) => {
@@ -1099,7 +1118,7 @@ export class EstacionComponent implements OnInit, OnDestroy {
 
   /** "bajar PDF": el respaldo de siempre, por si la impresora no está. */
   bajarSticker(codigo: string): void {
-    this.api.par(codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.boxLabel(codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (p) => this.stickers.bajar(datosCajaDePar(p)).catch((e) => this.falloImpresion(e)),
       error: () => this.resultado.set({ ok: false, titulo: 'No se pudo armar el sticker', detalle: codigo }),
     });
@@ -1112,7 +1131,7 @@ export class EstacionComponent implements OnInit, OnDestroy {
 
   /**
    * El sticker sale solo tras el pistolazo. Los datos de la caja (cliente, color)
-   * no vienen en la respuesta del avance: se piden con el par, igual que el botón,
+   * no vienen en la respuesta del avance: salen de la copia local o se piden con el par,
    * pero DESPUÉS de mostrar el resultado, así que la pistola no espera.
    * Mientras tanto el par queda "en vuelo" en la tablet: si la pantalla se cierra
    * a mitad de camino, al volver aparece en pendientes. Si la impresora falla,
@@ -1129,7 +1148,7 @@ export class EstacionComponent implements OnInit, OnDestroy {
       this.agregarPendiente(codigo);
       this.avisoSticker(codigo, motivo);
     };
-    this.api.par(codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.boxLabel(codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (p) => {
         this.stickers.imprimir(datosCajaDePar(p), { bajarSiFalla: this.fallosSeguidos < MAX_DESCARGAS_SEGUIDAS })
           .then((r) => {

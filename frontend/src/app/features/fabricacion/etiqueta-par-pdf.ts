@@ -208,14 +208,17 @@ const COLORES_EN_NOMBRE: readonly [RegExp, string][] = [
   [palabra('NEGR[OA]'), 'NEGRO'],
 ];
 
-export function colorDePar(p: ParDetalle): string {
+/** Lo único del par que necesita el sticker de la caja. */
+export type BoxLabelSource = Pick<ParDetalle, 'codigo' | 'talla' | 'calidad' | 'productoConfigurado'>;
+
+export function colorDePar(p: Pick<ParDetalle, 'productoConfigurado'>): string {
   const opcion = p.productoConfigurado?.opciones?.find((o) => o.opcion.grupoOpcion.codigo === 'COLOR')?.opcion.nombre;
   if (opcion) return opcion;
   const nombre = (p.productoConfigurado?.nombreComercial ?? '').toUpperCase();
   return COLORES_EN_NOMBRE.find(([re]) => re.test(nombre))?.[1] ?? 'NEGRO';
 }
 
-export function datosCajaDePar(p: ParDetalle, fecha = new Date()): DatosCaja {
+export function datosCajaDePar(p: BoxLabelSource, fecha = new Date()): DatosCaja {
   return {
     codigo: p.codigo,
     talla: String(p.talla?.valor ?? ''),
