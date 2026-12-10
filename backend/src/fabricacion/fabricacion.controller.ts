@@ -135,6 +135,12 @@ export class FabricacionController {
     return this.service.tableroOrdenes();
   }
 
+  /** Datos del sticker de caja de los pares que vienen hacia PT (la estación los guarda por si se cae la señal). */
+  @Get('box-labels')
+  boxLabels() {
+    return this.service.boxLabels();
+  }
+
   @Get('par/:codigo')
   obtenerPar(@Param('codigo') codigo: string) {
     return this.service.obtenerPar(codigo);

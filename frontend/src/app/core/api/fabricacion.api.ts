@@ -4,7 +4,7 @@ import { SIN_TOAST_ERROR } from '../interceptors/error-toast.interceptor';
 import { environment } from '../../../environments/environment';
 import {
   OFGenerada, OFListItem, OFDetalle, ParTablero, ParDetalle, Operario, Maquina,
-  ConsumoOf, Estacion, AvanceResultado, NacerResultado, EtiquetasReservadas, HoyPlanta, TableroOrdenes, TableroResumen, DanoEscaneo, LoteResultado, ProductionByDay,
+  ConsumoOf, Estacion, AvanceResultado, NacerResultado, EtiquetasReservadas, HoyPlanta, TableroOrdenes, TableroResumen, DanoEscaneo, LoteResultado, ProductionByDay, BoxLabels,
 } from './models/fabricacion.models';
 
 @Injectable({ providedIn: 'root' })
@@ -97,6 +97,10 @@ export class FabricacionApi {
   }
   tableroOrdenes() {
     return this.http.get<TableroOrdenes>(`${this.base}/fabricacion/tablero-ordenes`);
+  }
+  /** Se pide sola en segundo plano: si falla, sin aviso (queda la copia anterior). */
+  boxLabels() {
+    return this.http.get<BoxLabels>(`${this.base}/fabricacion/box-labels`, { context: new HttpContext().set(SIN_TOAST_ERROR, true) });
   }
   par(codigo: string) {
     return this.http.get<ParDetalle>(`${this.base}/fabricacion/par/${codigo}`);

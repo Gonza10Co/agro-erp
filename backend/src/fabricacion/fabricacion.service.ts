@@ -1259,6 +1259,33 @@ export class FabricacionService {
     return posicion(est);
   }
 
+  /**
+   * Lo que lleva el sticker de caja de cada par que está en Inyección, la célula anterior
+   * a PT (Valen, 2026-12-10: en empaque no pueden parar a esperar la señal). El producto va
+   * una sola vez y los pares en filas cortas: son cientos y viajan por un wifi malo.
+   */
+  async boxLabels() {
+    const rows = await this.prisma.par.findMany({
+      where: { celulaActual: 'INYECCION', estado: 'EN_PROCESO' },
+      select: { codigo: true, calidad: true, productoConfiguradoId: true, talla: { select: { valor: true } } },
+      orderBy: { id: 'asc' },
+    });
+    const products = await this.prisma.productoConfigurado.findMany({
+      where: { id: { in: [...new Set(rows.map((r) => r.productoConfiguradoId))] } },
+      select: {
+        id: true,
+        nombreComercial: true,
+        referencia: { select: { codigo: true, nombreInterno: true } },
+        marca: { select: { nombre: true } },
+        opciones: { select: { opcion: { select: { nombre: true, grupoOpcion: { select: { codigo: true } } } } } },
+      },
+    });
+    return {
+      products,
+      pairs: rows.map((r) => ({ code: r.codigo, size: String(r.talla.valor), productId: r.productoConfiguradoId, quality: r.calidad })),
+    };
+  }
+
   async obtenerPar(codigoLeido: string) {
     const codigo = normalizarCodigoPar(codigoLeido);
     const par = await this.prisma.par.findUnique({

@@ -1,6 +1,7 @@
 import { TestBed, fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { BOX_LABELS_KEY, BoxLabelCacheService } from './box-label-cache.service';
 import { EstacionComponent, CLAVE_CONFIG, CLAVE_STICKERS_EN_VUELO, CLAVE_STICKERS_PENDIENTES, MAX_STICKER_LATE_MS, guardarConfig, leerConfig } from './estacion.component';
 import { AuthService } from '../../core/auth/auth.service';
 import { environment } from '../../../environments/environment';
@@ -32,6 +33,7 @@ function crear(rol: string | null = null) {
       { provide: AuthService, useValue: { rol: () => rol } },
     ],
   });
+  TestBed.inject(BoxLabelCacheService).pollMs = 0; // sin reloj en las pruebas
   const fixture = TestBed.createComponent(EstacionComponent);
   const http = TestBed.inject(HttpTestingController);
   fixture.detectChanges();
@@ -618,17 +620,25 @@ describe('EstacionComponent: sticker de la caja al escanear', () => {
     localStorage.removeItem(CLAVE_RECHAZADOS);
     localStorage.removeItem(CLAVE_STICKERS_PENDIENTES);
     localStorage.removeItem(CLAVE_STICKERS_EN_VUELO);
+    localStorage.removeItem(BOX_LABELS_KEY);
     borrarRespaldos();
   }
   beforeEach(limpiar);
   afterEach(limpiar);
 
-  function enPT(stickerAuto: boolean) {
+  const enCamino = (...codes: string[]) => ({
+    products: [par('x').productoConfigurado],
+    pairs: codes.map((code) => ({ code, size: '40', productId: 1, quality: 'PRIMERA' })),
+  });
+
+  function enPT(stickerAuto: boolean, codes: string[] = []) {
     guardarConfig({ estacion: 'PT', operarioId: 6, ...(stickerAuto ? { stickerAuto: true } : {}) });
     const ctx = crear();
     ctx.http.expectOne(`${BASE}/operarios?celula=PT`).flush([{ id: 6, nombre: 'Rosa', celula: 'PT' }]);
     ctx.http.expectOne(`${BASE}/maquinas?celula=PT`).flush([]);
     ctx.http.expectOne(`${BASE}/hoy`).flush({ fecha: '', actualizado: '', estaciones: [] });
+    if (stickerAuto) ctx.http.expectOne(`${BASE}/box-labels`).flush(enCamino(...codes));
+    else ctx.http.expectNone(`${BASE}/box-labels`);
     ctx.fixture.detectChanges();
     const imprimir = jasmine.createSpy('imprimir').and.resolveTo({ via: 'impresora' });
     const bajar = jasmine.createSpy('bajar').and.resolveTo();
@@ -668,6 +678,7 @@ describe('EstacionComponent: sticker de la caja al escanear', () => {
     http.expectOne(`${BASE}/hoy`).flush({ fecha: '', actualizado: '', estaciones: [] });
     expect(leerConfig()).toEqual({ estacion: 'PT', operarioId: 6, stickerAuto: true });
     expect(comp.stickerAuto()).toBeTrue();
+    http.expectOne(`${BASE}/box-labels`).flush({ products: [], pairs: [] });
     http.verify();
   });
 
@@ -788,6 +799,55 @@ describe('EstacionComponent: sticker de la caja al escanear', () => {
     sinRed(ctx.http.expectOne(`${BASE}/par/OF1-0031/avanzar`));
     flushMicrotasks();
     expect(ctx.comp.stickersPendientes()).toEqual([]);
+    tick(1000);
+  }));
+
+  it('sin señal y con el par guardado, el sticker sale de una y no se repite al sincronizar', fakeAsync(() => {
+    const ctx = enPT(true, ['OF1-0041']);
+    ctx.comp.codigo = 'OF1-0041';
+    ctx.comp.escanear();
+    sinRed(ctx.http.expectOne(`${BASE}/par/OF1-0041/avanzar`));
+    flushMicrotasks();
+    expect(ctx.imprimir).toHaveBeenCalledTimes(1);
+    expect(ctx.imprimir.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({ codigo: 'OF1-0041', talla: '40', referencia: '101', color: 'NEGRO', calidad: 'PRIMERA' }));
+    expect(ctx.comp.stickersPendientes()).toEqual([]);
+    expect(ctx.comp.resultado()?.detalle).toContain('El sticker sale ya.');
+    void ctx.cola.sincronizar();
+    flushMicrotasks();
+    ctx.http.expectOne(`${BASE}/par/OF1-0041/avanzar`).flush(terminado('OF1-0041'));
+    flushMicrotasks();
+    expect(ctx.imprimir).toHaveBeenCalledTimes(1);
+    tick(1000);
+    ctx.http.verify();
+  }));
+
+  it('sin señal, si el servidor después rechaza el par, avisa que su sticker ya salió', fakeAsync(() => {
+    const ctx = enPT(true, ['OF1-0042']);
+    ctx.comp.codigo = 'OF1-0042';
+    ctx.comp.escanear();
+    sinRed(ctx.http.expectOne(`${BASE}/par/OF1-0042/avanzar`));
+    flushMicrotasks();
+    void ctx.cola.sincronizar();
+    flushMicrotasks();
+    ctx.http.expectOne(`${BASE}/par/OF1-0042/avanzar`).flush({ message: 'Par dado de baja' }, { status: 400, statusText: 'Bad Request' });
+    flushMicrotasks();
+    expect(ctx.comp.resultado()?.ok).toBeFalse();
+    expect(ctx.comp.resultado()?.detalle).toContain('aparta esa caja');
+    tick(1000);
+  }));
+
+  it('la copia sobrevive a recargar sin señal, y una segunda sale como segunda', fakeAsync(() => {
+    enPT(true, ['OF1-0043']).fixture.destroy();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const cache = TestBed.inject(BoxLabelCacheService);
+    expect(cache.get('OF1-0043')?.calidad).toBe('PRIMERA');
+    TestBed.resetTestingModule();
+    const ctx = enPT(true, ['OF1-0043']);
+    pistolazo(ctx, 'OF1-0043', terminado('OF1-0043', { calidad: 'SEGUNDA' }));
+    flushMicrotasks();
+    ctx.http.expectNone(`${BASE}/par/OF1-0043`); // con la copia no hace falta preguntarle al servidor
+    expect(ctx.imprimir.calls.mostRecent().args[0].calidad).toBe('SEGUNDA');
     tick(1000);
   }));
 

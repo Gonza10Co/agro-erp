@@ -148,6 +148,12 @@ export interface ParDetalle {
   } | null;
 }
 
+/** GET /fabricacion/box-labels: stickers de caja de los pares que vienen hacia PT. */
+export interface BoxLabels {
+  products: NonNullable<ParDetalle['productoConfigurado']>[];
+  pairs: { code: string; size: string; productId: number; quality: CalidadPT }[];
+}
+
 export interface Operario {
   id: number;
   nombre: string;
