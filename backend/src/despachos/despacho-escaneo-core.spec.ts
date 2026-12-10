@@ -44,6 +44,12 @@ describe('planEscaneo', () => {
     );
   });
 
+  it('el aviso dice la talla de la bota, no el id interno, y junta todas las que se pasan (JP, 10-dic)', () => {
+    const tallas = [talla({ tallaId: 4, talla: 41, cantAmarrada: 1 }), talla({ opLineaTallaId: 71, tallaId: 5, talla: 42, cantAmarrada: 1 })];
+    const sinCodigo = [{ opLineaTallaId: 70, quantity: 3 }, { opLineaTallaId: 71, quantity: 2 }];
+    expect(() => planEscaneo([], tallas, sinCodigo)).toThrow(/talla 41 salen 3 .*sobran 2\. De la talla 42 salen 2 .*sobran 1/);
+  });
+
   it('suma los pares sin código de la misma talla a los escaneados', () => {
     const r = planEscaneo([par(1)], [talla({ reservado: 3 })], [{ opLineaTallaId: 70, quantity: 2 }]);
     expect(r.lines).toEqual([{ opLineaTallaId: 70, quantity: 3 }]);

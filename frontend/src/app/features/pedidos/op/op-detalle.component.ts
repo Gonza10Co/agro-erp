@@ -13,10 +13,11 @@ import { FabricacionApi } from '../../../core/api/fabricacion.api';
 import { AuthService } from '../../../core/auth/auth.service';
 import { puedeEditar, puedeVerSeccion } from '../../../core/auth/modulos';
 import { badgeOP } from '../oc/estado-badge';
-import {
+import { orderSizes,
   resumenAmarre, filasPorTalla, filasPorBodega, despachadoTotal, reservadoTotal,
   filasDespacho, filasEscaneo, despachoCierraOP, FilaDespacho,
 } from './amarre-view';
+import { OrderSize, ScannedPair, summarizeLoad } from '../../../shared/dispatch/dispatch-load';
 import { PtReassignmentPanelComponent } from './pt-reassignment-panel.component';
 import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
 
@@ -131,7 +132,7 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
             }
             <div class="table-scroll">
               <table class="data desp-table">
-                <thead><tr><th>Producto</th><th>Talla</th><th class="num">Ya despachado</th><th class="num">Por despachar</th><th class="num">En bodega</th><th class="num">{{ modoEscaneo() ? 'Sin código' : 'A despachar' }}</th></tr></thead>
+                <thead><tr><th>Producto</th><th>Talla</th><th class="num">Ya despachado</th><th class="num">Por despachar</th><th class="num">En bodega</th>@if (modoEscaneo()) { <th class="num">Cargado</th> }<th class="num">{{ modoEscaneo() ? 'Sin código' : 'A despachar' }}</th></tr></thead>
                 <tbody>
                   @for (f of filasTabla(); track f.opLineaTallaId) {
                     <tr>
@@ -140,6 +141,9 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
                       <td class="num cell-mono">{{ f.despachado | number:'1.0-0' }}</td>
                       <td class="num cell-mono">{{ f.porDespachar | number:'1.0-0' }}</td>
                       <td class="num cell-mono">{{ f.reservado | number:'1.0-0' }}</td>
+                      @if (modoEscaneo()) {
+                        <td class="num cell-mono" [class.load-over]="(load().perSize[f.opLineaTallaId] ?? 0) > f.porDespachar">{{ load().perSize[f.opLineaTallaId] ?? 0 | number:'1.0-0' }}</td>
+                      }
                       <td class="num">
                         <input class="cb-input desp-input" type="number" min="0" [max]="modoEscaneo() ? f.porDespachar - enBultosCerrados(f.opLineaTallaId) : f.reservado" step="1"
                           [attr.aria-label]="'Pares a despachar de la talla ' + f.talla"
@@ -167,11 +171,17 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
                   <ul class="scan-list">
                     @for (b of bultos(); track $index) {
                       <li><b>Bulto {{ $index + 1 }}</b> · {{ b.type === 'BOX' ? 'Caja' : 'Bolsa' }} · {{ paresDeBulto(b) | number:'1.0-0' }} pares
+                        @if (load().contents[$index]) { <span class="cell-sub">tallas {{ load().contents[$index] }}</span> }
                         <button class="btn btn-ghost btn-sm" type="button" [attr.aria-label]="'Quitar bulto ' + ($index + 1)" (click)="quitarBulto($index)">Quitar</button></li>
                     }
                   </ul>
                 }
               </div>
+            }
+            @if (modoEscaneo() && load().warnings.length) {
+              <ul class="load-warnings" role="alert">
+                @for (w of load().warnings; track $index) { <li>{{ w }}</li> }
+              </ul>
             }
             @if (error() && !carteraBloqueada()) { <p style="color:var(--error);font-size:var(--text-sm);margin-top:var(--sp-3)">{{ error() }}</p> }
             <div class="desp-foot">
@@ -384,6 +394,8 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
     .desp-input{width:90px;text-align:right}
     .scan-box{display:flex;gap:var(--sp-2);margin:var(--sp-3) 0}
     .scan-input{flex:1;font-family:var(--font-mono)}
+    .load-over{color:var(--error);font-weight:var(--fw-bold)}
+    .load-warnings{margin:var(--sp-3) 0 0;padding-left:var(--sp-4);color:var(--error);font-size:var(--text-sm)}
     .pkg-box{margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:var(--bw) solid var(--border)}
     .pkg-open{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}
     .pkg-type{width:auto;min-width:90px}
@@ -515,6 +527,25 @@ export class OpDetalleComponent implements OnInit {
   }
   bultoAbiertoInvalido = computed(() => this.despachoInvalido() || this.paresBultoAbierto() > this.maxParesBulto);
 
+  // JP, 2026-12-10: qué va cargado por talla y por bulto, avisando apenas algo no cuadra.
+  // Cada código se consulta al escanearlo; si no hay respuesta, el servidor valida al confirmar.
+  private pairs = signal<Record<string, ScannedPair | null>>({});
+  private orderSizes = computed<OrderSize[]>(() => { const o = this.op(); return o ? orderSizes(o) : []; });
+  load = computed(() => summarizeLoad(
+    [...this.bultos(), { codes: this.escaneados(), qty: this.modoEscaneo() ? this.cantidades() : {} }], this.orderSizes(), this.pairs()));
+  private lookUpPair(code: string): void {
+    this.fabricacionApi.par(code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (p) => {
+        const d = p.despachoPar?.despacho;
+        this.pairs.update((m) => ({ ...m, [code]: {
+          productoConfiguradoId: p.productoConfigurado?.id, talla: Number(p.talla.valor), calidad: p.calidad,
+          estado: p.estado, celulaActual: p.celulaActual, dispatchedIn: d ? `DSP-${d.consecutivo}` : undefined,
+        } }));
+      },
+      error: (e) => { if (e?.status === 404) this.pairs.update((m) => ({ ...m, [code]: null })); },
+    });
+  }
+
   nuevoBulto(): void {
     if (this.paresBultoAbierto() === 0 || this.bultoAbiertoInvalido()) return;
     const qty = Object.fromEntries(
@@ -563,6 +594,7 @@ export class OpDetalleComponent implements OnInit {
     // si hace falta, lo que se anote aparte como "sin código".
     if (this.escaneados().length === 0 && !this.sinCodigoManual()) this.cantidades.set(Object.fromEntries(this.filasDesp().map((f) => [f.opLineaTallaId, 0])));
     this.escaneados.update((l) => [...l, c]);
+    this.lookUpPair(c);
   }
 
   quitarCodigo(c: string): void {
@@ -586,6 +618,7 @@ export class OpDetalleComponent implements OnInit {
     this.error.set('');
     this.carteraBloqueada.set(false);
     this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set(''); this.sinCodigoManual.set(false); this.bultos.set([]); this.tipoBulto.set('BAG');
+    this.pairs.set({});
     this.despachoAbierto.set(true);
   }
 

@@ -1,3 +1,4 @@
+import { OrderSize } from '../../../shared/dispatch/dispatch-load';
 import { OPLineaTalla, OrdenProduccion } from '../../../core/api/models/pedidos.models';
 
 export interface BodegaRef { id: number; codigo: string; nombre: string; }
@@ -152,6 +153,18 @@ export function filasEscaneo(op: OrdenProduccion): FilaDespacho[] {
     }
   }
   return filas.sort((a, b) => a.producto.localeCompare(b.producto) || a.calidad.localeCompare(b.calidad) || a.talla - b.talla);
+}
+
+/** Todas las tallas del pedido con lo que les falta por despachar (0 si ya salió completa). */
+export function orderSizes(op: OrdenProduccion): OrderSize[] {
+  return (op.lineas ?? []).flatMap((l) => (l.tallas ?? []).map((t) => ({
+    opLineaTallaId: t.id,
+    productoConfiguradoId: l.productoConfiguradoId,
+    producto: l.productoConfigurado?.nombreComercial ?? `Producto ${l.productoConfiguradoId}`,
+    calidad: l.calidad ?? 'PRIMERA',
+    talla: t.talla?.valor ?? t.tallaId,
+    pending: Math.max(necesidad(t) - (t.dispatched ?? 0), 0),
+  })));
 }
 
 /** ¿Con estas cantidades (opLineaTallaId → pares) sale todo lo que la OP debe? Así decide el backend si la cierra. */

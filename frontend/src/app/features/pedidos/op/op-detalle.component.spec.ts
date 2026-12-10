@@ -250,6 +250,29 @@ describe('OpDetalleComponent — despacho parcial', () => {
     req.flush({ id: 1, consecutivo: 3, opClosed: false });
   });
 
+  it('avisa apenas una talla se pasa, sin esperar a confirmar, y muestra qué lleva cada bulto (JP, 10-dic)', () => {
+    const fixture = crear();
+    const cmp = fixture.componentInstance;
+    fixture.detectChanges(); // ngOnInit pide la OP
+    http.match((r) => r.url.includes('/pedidos/op/')).forEach((r) => r.flush({
+      ...opBodega(), fecha: '2026-12-10T00:00:00.000Z',
+      oc: { id: 9, consecutivo: 86, fecha: '2026-12-10T00:00:00.000Z', cliente: { id: 3, nombre: 'X', estadoCartera: 'AL_DIA' } },
+    }));
+    cmp.abrirDespacho();
+    cmp.codigoEscaneo.set('OF6-1'); cmp.agregarCodigo();
+    http.expectOne('http://localhost:3001/fabricacion/par/OF6-0001').flush({
+      codigo: 'OF6-0001', calidad: 'PRIMERA', estado: 'TERMINADO', celulaActual: 'PT', talla: { valor: 40 }, productoConfigurado: { id: 3 },
+    });
+    cmp.nuevoBulto();
+    expect(cmp.load().warnings).toEqual([]);
+    cmp.setCantidad(cmp.filasTabla()[0], cmp.filasTabla()[0].porDespachar);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.pkg-box')!.textContent).toContain('tallas 40: 1');
+    expect(el.querySelector('.load-warnings')!.textContent).toContain('De la talla 40 van');
+    expect(el.querySelector('.load-warnings')!.textContent).toContain('sobran 1');
+  });
+
   it('por bultos: el bulto abierto vacío no viaja y quitar un bulto lo saca del despacho', () => {
     const cmp = crear().componentInstance;
     spyOn(TestBed.inject(Router), 'navigateByUrl');

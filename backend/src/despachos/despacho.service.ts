@@ -44,7 +44,7 @@ export class DespachoService {
     lineas: {
       include: {
         tallas: {
-          include: { reservas: { include: { inventarioPT: { include: { bodega: true } } } } },
+          include: { talla: { select: { valor: true } }, reservas: { include: { inventarioPT: { include: { bodega: true } } } } },
         },
       },
     },
@@ -102,7 +102,7 @@ export class DespachoService {
     }));
     const tallas: TallaDelPedido[] = op.lineas.flatMap((l: any) =>
       l.tallas.map((t: any) => ({
-        opLineaTallaId: t.id, productoConfiguradoId: l.productoConfiguradoId, tallaId: t.tallaId,
+        opLineaTallaId: t.id, productoConfiguradoId: l.productoConfiguradoId, tallaId: t.tallaId, talla: t.talla?.valor,
         calidad: l.calidad ?? 'PRIMERA', cantAmarrada: t.cantAmarrada, cantAProducir: t.cantAProducir,
         reassignedOut: t.reassignedOut, dispatched: t.dispatched,
         reservado: (t.reservas ?? []).reduce((a: number, r: any) => a + r.cantidad, 0),
