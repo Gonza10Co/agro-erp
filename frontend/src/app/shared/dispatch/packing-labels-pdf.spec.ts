@@ -34,6 +34,16 @@ describe('rótulos de los bultos', () => {
     expect(crudo).toContain('(CONTIENE: CALZADO)');
   });
 
+  it('bolsa y caja llevan el logo, y la dirección no sale si solo repite la ciudad', async () => {
+    const p = pl([fila({ package: 1 }), fila({ package: 2, type: 'BOX' })]);
+    p.destino = { ...p.destino, ciudad: 'IBAGUE', direccion: 'Ibagué ' };
+    const crudo = (await pdfRotulos(p)).output();
+    expect(crudo.split('(AGROINDUSTRIAL S.A.S)').length - 1).toBe(2);
+    expect(crudo).toContain('(CIUDAD: IBAGUE)');
+    expect(crudo).not.toContain('DIRECCION:');
+    expect(crudo).not.toMatch(/\(Ibagu/);
+  });
+
   it('sin bultos no hay rótulos que imprimir', async () => {
     await expectAsync(pdfRotulos(pl([fila({ package: null, type: null })]))).toBeRejectedWithError(/no se armó por bultos/);
   });
