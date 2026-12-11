@@ -529,6 +529,7 @@ export class DespachoService {
       : d.lineas.map((l: any) => linea(null, l));
     const oc = d.op.oc;
     const sede = oc.sedeEntrega;
+    const ciudad = sede?.ciudad ?? oc.cliente.ciudad ?? null;
     return {
       id: d.id,
       consecutivo: d.consecutivo,
@@ -540,12 +541,22 @@ export class DespachoService {
       cliente: { nombre: oc.cliente.nombre, nit: oc.cliente.nit },
       destino: {
         sede: sede?.nombre ?? null,
-        ciudad: sede?.ciudad ?? oc.cliente.ciudad ?? null,
-        direccion: d.direccionEntrega ?? sede?.direccion ?? oc.direccionDespacho ?? oc.cliente.direccion ?? null,
+        ciudad,
+        direccion: deliveryAddress(ciudad, [d.direccionEntrega, sede?.direccion, oc.direccionDespacho, oc.cliente.direccion]),
         telefono: sede?.telefono || [oc.cliente.telefono, oc.cliente.telefono2, oc.cliente.telefono3].filter(Boolean).join(' · ') || null,
       },
       hasPackages: d.packages.length > 0,
       rows: packingRows(lines),
     };
   }
+}
+
+/**
+ * La primera dirección que sirva, en orden: la del despacho, la de la sede, la del pedido y la
+ * del cliente. Una que solo repite la ciudad ("PEREIRA") no sirve y deja pasar a la siguiente
+ * (JP, 11-dic: el pedido decía "PEREIRA" y tapaba la dirección real del cliente).
+ */
+export function deliveryAddress(ciudad: string | null, candidatas: (string | null | undefined)[]): string | null {
+  const plain = (t?: string | null) => (t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+  return candidatas.map((c) => (c ?? '').trim()).find((c) => c && plain(c) !== plain(ciudad)) ?? null;
 }

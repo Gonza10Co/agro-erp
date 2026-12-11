@@ -18,6 +18,8 @@ describe('OcService', () => {
     sedeCliente: { findMany: jest.fn() },
     // La línea elegida a mano se valida contra el catálogo (existe y activa).
     linea: { findFirst: jest.fn() },
+    // cambiarDestino() lleva la dirección nueva a los despachos del pedido.
+    despacho: { updateMany: jest.fn() },
   } as any;
   // crear() corre dentro de $transaction; el tx reusa el mismo mock raíz.
   prisma.$transaction = jest.fn(async (cb: any) => cb(prisma));
@@ -205,6 +207,73 @@ describe('OcService', () => {
       await expect(service.cambiarVendedor(9, 'Ana')).rejects.toBeInstanceOf(BadRequestException);
       prisma.ordenCompra.findUnique.mockResolvedValue(null);
       await expect(service.cambiarVendedor(9, 'Ana')).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.ordenCompra.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('cambiarDestino', () => {
+    const sedes = [
+      { id: 9, ciudad: 'Ibagué', direccion: 'Cra 5 # 10-20', esPrincipal: true, activo: true },
+      { id: 4, ciudad: 'Cali', direccion: 'Bodega Sur', esPrincipal: false, activo: true },
+    ];
+    beforeEach(() => {
+      prisma.sedeCliente.findMany.mockResolvedValue(sedes);
+      prisma.despacho.updateMany.mockResolvedValue({ count: 0 });
+      prisma.ordenCompra.update.mockResolvedValue({ id: 9 });
+    });
+
+    it.each(['BORRADOR', 'CONFIRMADA', 'EN_PRODUCCION', 'CERRADA'])(
+      'cambia a otra sede del cliente en estado %s',
+      async (estado) => {
+        prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, clienteId: 7, estado, direccionDespacho: 'Cra 5 # 10-20, Ibagué' });
+        await service.cambiarDestino(9, { sedeEntregaId: 4 });
+        expect(prisma.sedeCliente.findMany).toHaveBeenCalledWith({ where: { clienteId: 7 } });
+        expect(prisma.ordenCompra.update.mock.calls[0][0]).toEqual(expect.objectContaining({
+          where: { id: 9 },
+          data: { sedeEntregaId: 4, direccionDespacho: 'Bodega Sur, Cali' },
+        }));
+      },
+    );
+
+    it('una dirección escrita a mano suelta la sede', async () => {
+      prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, clienteId: 7, estado: 'CERRADA', direccionDespacho: null });
+      await service.cambiarDestino(9, { direccionDespacho: '  Obra calle 80, Bogotá  ' });
+      expect(prisma.ordenCompra.update.mock.calls[0][0].data).toEqual({ sedeEntregaId: null, direccionDespacho: 'Obra calle 80, Bogotá' });
+    });
+
+    it('lleva la dirección nueva a los despachos con la vieja o sin dirección, no a los corregidos a mano', async () => {
+      prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, clienteId: 7, estado: 'CERRADA', direccionDespacho: 'Cra 5 # 10-20, Ibagué' });
+      prisma.despacho.updateMany.mockResolvedValue({ count: 2 });
+      prisma.ordenCompra.update.mockResolvedValue({ id: 9, sedeEntregaId: 4, direccionDespacho: 'Bodega Sur, Cali' });
+      const r = await service.cambiarDestino(9, { sedeEntregaId: 4 });
+      expect(prisma.despacho.updateMany).toHaveBeenCalledWith({
+        where: {
+          op: { ocId: 9 },
+          OR: [{ direccionEntrega: null }, { direccionEntrega: 'Cra 5 # 10-20, Ibagué' }],
+        },
+        data: { direccionEntrega: 'Bodega Sur, Cali' },
+      });
+      expect(r.despachosActualizados).toBe(2);
+    });
+
+    it('si el pedido no tenía dirección, solo toca los despachos sin dirección', async () => {
+      prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, clienteId: 7, estado: 'CERRADA', direccionDespacho: null });
+      await service.cambiarDestino(9, { sedeEntregaId: 9 });
+      expect(prisma.despacho.updateMany.mock.calls[0][0].where.OR).toEqual([{ direccionEntrega: null }]);
+    });
+
+    it('rechaza una sede de otro cliente sin tocar nada', async () => {
+      prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, clienteId: 7, estado: 'CERRADA', direccionDespacho: null });
+      await expect(service.cambiarDestino(9, { sedeEntregaId: 123 })).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.despacho.updateMany).not.toHaveBeenCalled();
+      expect(prisma.ordenCompra.update).not.toHaveBeenCalled();
+    });
+
+    it('un pedido anulado o inexistente no se edita', async () => {
+      prisma.ordenCompra.findUnique.mockResolvedValue({ id: 9, clienteId: 7, estado: 'ANULADA' });
+      await expect(service.cambiarDestino(9, { sedeEntregaId: 4 })).rejects.toBeInstanceOf(BadRequestException);
+      prisma.ordenCompra.findUnique.mockResolvedValue(null);
+      await expect(service.cambiarDestino(9, { sedeEntregaId: 4 })).rejects.toBeInstanceOf(NotFoundException);
       expect(prisma.ordenCompra.update).not.toHaveBeenCalled();
     });
   });
