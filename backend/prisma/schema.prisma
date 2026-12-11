@@ -38,6 +38,7 @@ model User {
   stockCountsOpened      StockCount[]           @relation("StockCountOpenedBy")
   stockCountsClosed      StockCount[]           @relation("StockCountClosedBy")
   stockCountScans        StockCountScan[]
+  dispatchSubstitutions  DispatchSubstitution[]
 }
 
 model RefreshToken {
@@ -400,19 +401,21 @@ model ProductoConfigurado {
   marca           Marca      @relation(fields: [marcaId], references: [id])
   activo          Boolean    @default(true)
 
-  opciones            ProductoConfiguradoOpcion[]
-  lineasCorte         OrdenCorteLinea[]
-  lineasOC            OrdenCompraLinea[]
-  lineasOP            OrdenProduccionLinea[]
-  inventarioPT        InventarioPT[]
-  lineasDespacho      DespachoLinea[]
-  packageLines        DispatchPackageLine[]
-  lineasFactura       FacturaLinea[]
-  pares               Par[]
-  etiquetasReservadas EtiquetaReservada[]
-  ptReassignments     PtReassignment[]
-  stockCounts         StockCountProduct[]
-  stockLabels         StockLabel[]
+  opciones             ProductoConfiguradoOpcion[]
+  lineasCorte          OrdenCorteLinea[]
+  lineasOC             OrdenCompraLinea[]
+  lineasOP             OrdenProduccionLinea[]
+  inventarioPT         InventarioPT[]
+  lineasDespacho       DespachoLinea[]
+  packageLines         DispatchPackageLine[]
+  lineasFactura        FacturaLinea[]
+  pares                Par[]
+  etiquetasReservadas  EtiquetaReservada[]
+  ptReassignments      PtReassignment[]
+  stockCounts          StockCountProduct[]
+  stockLabels          StockLabel[]
+  substitutionsOrdered DispatchSubstitution[]      @relation("SubstitutionOrdered")
+  substitutionsShipped DispatchSubstitution[]      @relation("SubstitutionShipped")
 }
 
 model ProductoConfiguradoOpcion {
@@ -748,14 +751,16 @@ model Despacho {
   isFinal            Boolean         @default(false)
   createdAt          DateTime        @default(now())
 
-  lineas   DespachoLinea[]
+  lineas        DespachoLinea[]
   // Los pares que se escanearon al cargar (JP, 2026-12-03). Vacío en los despachos
   // anteriores y en los que salen sin escanear.
-  pares    DespachoPar[]
+  pares         DespachoPar[]
   // Bultos (bolsas o cajas) en que salió el despacho: de ahí salen la lista de embarque
   // y los rótulos (JP, 2026-12-04). Vacío si se despachó sin armar bultos.
-  packages DispatchPackage[]
-  factura  Factura?
+  packages      DispatchPackage[]
+  factura       Factura?
+  // Pares de otra marca de la misma referencia que salieron en lugar de lo pedido (JP, 11-dic).
+  substitutions DispatchSubstitution[]
 
   @@unique([opId, deliveryNumber])
   @@index([opId])
@@ -775,12 +780,38 @@ model DespachoLinea {
   // mismo producto+talla+bodega colapsarían en un solo renglón del remito.
   calidad               CalidadPT           @default(PRIMERA)
   cantidad              Int
+  // Lo que pidió el cliente, si salió otro producto de la misma referencia (cambio autorizado).
+  // Se cobra a su precio. NULL = salió lo mismo que se pidió.
+  orderedProductId      Int?
 
   @@index([despachoId])
 }
 
 // Un par que salió en un despacho, escaneado al cargar. `parId` es único: un par solo
 // puede salir una vez, y es lo que impide despacharlo dos veces.
+/// Un cambio autorizado al despachar (JP, 2026-12-11): faltaba una talla de lo pedido y, con
+/// el visto bueno de gerencia, salió otra marca o color de la MISMA referencia, talla y
+/// calidad. Se cobra al precio de lo pedido; el inventario descuenta lo que salió.
+model DispatchSubstitution {
+  id               Int                 @id @default(autoincrement())
+  despachoId       Int
+  despacho         Despacho            @relation(fields: [despachoId], references: [id], onDelete: Cascade)
+  opLineaTallaId   Int
+  orderedProductId Int
+  orderedProduct   ProductoConfigurado @relation("SubstitutionOrdered", fields: [orderedProductId], references: [id])
+  shippedProductId Int
+  shippedProduct   ProductoConfigurado @relation("SubstitutionShipped", fields: [shippedProductId], references: [id])
+  sizeId           Int
+  quality          CalidadPT
+  quantity         Int
+  reason           String
+  authorizedById   Int
+  authorizedBy     User                @relation(fields: [authorizedById], references: [id])
+  createdAt        DateTime            @default(now())
+
+  @@index([despachoId])
+}
+
 model DespachoPar {
   id         Int              @id @default(autoincrement())
   despachoId Int

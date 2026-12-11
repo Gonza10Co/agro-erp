@@ -7,6 +7,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -50,6 +51,15 @@ export class DespacharDto {
   @IsOptional()
   @IsString()
   motivo?: string;
+
+  /**
+   * Gerencia autoriza que salgan pares de otra marca (u otro color) de la misma referencia,
+   * talla y calidad en lugar de lo pedido (JP, 2026-12-11). Sin esto, esos pares se rechazan.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  substitutionReason?: string;
 
   /**
    * Sin `lines` sale todo lo reservado y el pedido tiene que estar completo (el

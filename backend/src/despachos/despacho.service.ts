@@ -15,7 +15,8 @@ import { pendingOf, undispatchedOf } from '../pedidos/op/op-need';
 import { normalizarCodigoPar } from '../fabricacion/fabricacion-core';
 import { PtReassignmentService } from '../pedidos/reassignment/pt-reassignment.service';
 import { buildPackageRows, flattenPackages, PackageError, packingRows, PackingLineIn } from './dispatch-packages-core';
-import { EscaneoError, ParEscaneado, planEscaneo, PlanEscaneo, TallaDelPedido } from './despacho-escaneo-core';
+import { EscaneoError, ParEscaneado, planEscaneo, PlanEscaneo, SubstitutionNeeded, Substitution, TallaDelPedido } from './despacho-escaneo-core';
+import { DispatchPlan } from './dispatch-plan';
 
 const CAMBIO_EN_CURSO = 'El pedido cambió mientras se despachaba, vuelve a intentar';
 
@@ -43,6 +44,7 @@ export class DespachoService {
     oc: { include: { cliente: true } },
     lineas: {
       include: {
+        productoConfigurado: { select: { referenciaId: true, nombreComercial: true } },
         tallas: {
           include: { talla: { select: { valor: true } }, reservas: { include: { inventarioPT: { include: { bodega: true } } } } },
         },
@@ -79,11 +81,14 @@ export class DespachoService {
    * Despacho con escaneo: valida los códigos contra la OP y devuelve lo que sale por talla
    * y lo que hay que traer de otros pedidos (lo escaneado que este pedido no tenía reservado).
    */
-  private async planearEscaneo(op: any, codigos: string[], sinCodigo: { opLineaTallaId: number; quantity: number }[]): Promise<{ pares: any[]; plan: PlanEscaneo }> {
+  private async planearEscaneo(
+    op: any, codigos: string[], sinCodigo: { opLineaTallaId: number; quantity: number }[], allowSubstitution = false,
+  ): Promise<{ pares: any[]; plan: PlanEscaneo }> {
     const pares = await this.prisma.par.findMany({
       where: { codigo: { in: codigos } },
       select: {
         id: true, codigo: true, productoConfiguradoId: true, tallaId: true, calidad: true,
+        productoConfigurado: { select: { referenciaId: true, nombreComercial: true } },
         estado: true, celulaActual: true,
         despachoPar: {
           select: {
@@ -98,19 +103,24 @@ export class DespachoService {
       throw new BadRequestException(faltan.length > 1 ? `No existen los pares ${faltan.join(', ')}` : `No existe el par ${faltan[0]}`);
     const escaneados: ParEscaneado[] = pares.map((p: any) => ({
       parId: p.id, codigo: p.codigo, productoConfiguradoId: p.productoConfiguradoId, tallaId: p.tallaId,
+      referenciaId: p.productoConfigurado?.referenciaId, producto: p.productoConfigurado?.nombreComercial,
       calidad: p.calidad, estado: p.estado, celulaActual: p.celulaActual, yaDespachado: !!p.despachoPar, despachadoEn: dondeSalio(p.despachoPar),
     }));
     const tallas: TallaDelPedido[] = op.lineas.flatMap((l: any) =>
       l.tallas.map((t: any) => ({
         opLineaTallaId: t.id, productoConfiguradoId: l.productoConfiguradoId, tallaId: t.tallaId, talla: t.talla?.valor,
+        referenciaId: l.productoConfigurado?.referenciaId, producto: l.productoConfigurado?.nombreComercial,
         calidad: l.calidad ?? 'PRIMERA', cantAmarrada: t.cantAmarrada, cantAProducir: t.cantAProducir,
         reassignedOut: t.reassignedOut, dispatched: t.dispatched,
         reservado: (t.reservas ?? []).reduce((a: number, r: any) => a + r.cantidad, 0),
       })),
     );
     try {
-      return { pares, plan: planEscaneo(escaneados, tallas, sinCodigo) };
+      return { pares, plan: planEscaneo(escaneados, tallas, sinCodigo, allowSubstitution) };
     } catch (e) {
+      // La pantalla ofrece autorizar el cambio con este motivo (como la cartera).
+      if (e instanceof SubstitutionNeeded)
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', message: e.message, motivo: 'SUBSTITUTION' });
       if (e instanceof EscaneoError) throw new BadRequestException(e.message);
       throw e;
     }
@@ -182,6 +192,86 @@ export class DespachoService {
       );
   }
 
+  /**
+   * Cambio autorizado: salen pares de otro producto de la misma referencia en lugar de lo
+   * pedido. Se descuenta lo que salió (de lo libre en bodega; si no alcanza, se libera de
+   * otros pedidos, primero los de stock), cuenta como despachado para la talla pedida y la
+   * reserva que el pedido tenía de lo pedido se suelta en lo que ya no necesita.
+   */
+  private async shipSubstitutes(tx: any, op: any, subs: Substitution[], consecutivo: number, userId: number) {
+    const lines: { productoConfiguradoId: number; tallaId: number; bodegaId: number; calidad: 'PRIMERA' | 'SEGUNDA'; cantidad: number; orderedProductId: number }[] = [];
+    for (const s of subs) {
+      const clave = { productoConfiguradoId: s.shippedProductId, tallaId: s.tallaId, calidad: s.calidad };
+      const filas = async () =>
+        (await tx.inventarioPT.findMany({ where: clave, include: { bodega: true } }))
+          .sort((a: any, b: any) => (a.bodega?.prioridad ?? 100) - (b.bodega?.prioridad ?? 100) || a.id - b.id);
+      const libre = (fs: any[]) => fs.reduce((n, f) => n + Math.max(f.cantDisponible - f.cantReservada, 0), 0);
+      let resto = s.quantity - libre(await filas());
+      if (resto > 0) {
+        const reservas = await tx.reservaInventarioPT.findMany({
+          where: {
+            inventarioPT: clave,
+            opLineaTalla: { opLinea: { opId: { not: op.id }, op: { estado: { in: ['CREADA', 'AMARRADA', 'EN_PRODUCCION'] } } } },
+          },
+          include: { opLineaTalla: { include: { opLinea: { include: { op: { include: { oc: true } } } } } } },
+        });
+        const porOp = new Map<number, { op: any; cantidad: number }>();
+        for (const r of reservas) {
+          const o = r.opLineaTalla.opLinea.op;
+          const prev = porOp.get(o.id);
+          if (prev) prev.cantidad += r.cantidad;
+          else porOp.set(o.id, { op: o, cantidad: r.cantidad });
+        }
+        const donantes = [...porOp.values()].sort((a, b) => Number(b.op.oc.paraStock) - Number(a.op.oc.paraStock) || b.op.id - a.op.id);
+        for (const d of donantes) {
+          if (resto <= 0) break;
+          const c = Math.min(resto, d.cantidad);
+          await this.reasignacion.moveEnTx(
+            tx, d.op.id, null, { ...clave, quantity: c, reason: '' }, userId,
+            `Cambio autorizado en DSP-${consecutivo}: salió en lugar de otra marca del pedido OC-${op.oc.consecutivo}`,
+          );
+          resto -= c;
+        }
+        if (resto > 0)
+          throw new BadRequestException(`No hay pares suficientes en bodega del producto que se quiere mandar en lugar de lo pedido (faltan ${resto})`);
+      }
+      let falta = s.quantity;
+      for (const f of await filas()) {
+        if (falta <= 0) break;
+        const c = Math.min(falta, f.cantDisponible - f.cantReservada);
+        if (c <= 0) continue;
+        const n = await tx.$executeRaw`UPDATE "InventarioPT" SET "cantDisponible" = "cantDisponible" - ${c} WHERE id = ${f.id} AND "cantDisponible" - "cantReservada" >= ${c}`;
+        if (n === 0) throw new ConflictException(CAMBIO_EN_CURSO);
+        await tx.movimientoInventario.create({
+          data: {
+            tipo: 'SALIDA', motivo: 'DESPACHO', inventarioPTId: f.id, cantidad: c, referencia: `DSP-${consecutivo}`,
+            observaciones: 'Cambio autorizado: salió en lugar de lo pedido', usuarioId: userId, lineaId: op.lineaId ?? null,
+          },
+        });
+        lines.push({ ...clave, bodegaId: f.bodegaId, cantidad: c, orderedProductId: s.orderedProductId });
+        falta -= c;
+      }
+      if (falta > 0) throw new ConflictException(CAMBIO_EN_CURSO);
+
+      const t = await tx.ordenProduccionLineaTalla.update({
+        where: { id: s.opLineaTallaId },
+        data: { dispatched: { increment: s.quantity } },
+        include: { reservas: { orderBy: { id: 'desc' } } },
+      });
+      // Lo pedido que ya no hace falta queda libre en bodega para otro pedido.
+      let sobra = t.reservas.reduce((n: number, r: any) => n + r.cantidad, 0) - undispatchedOf(t);
+      for (const r of t.reservas) {
+        if (sobra <= 0) break;
+        const c = Math.min(sobra, r.cantidad);
+        if (c === r.cantidad) await tx.reservaInventarioPT.delete({ where: { id: r.id } });
+        else await tx.reservaInventarioPT.update({ where: { id: r.id }, data: { cantidad: { decrement: c } } });
+        await tx.inventarioPT.update({ where: { id: r.inventarioPTId }, data: { cantReservada: { decrement: c } } });
+        sobra -= c;
+      }
+    }
+    return lines;
+  }
+
   async despachar(dto: DespacharDto, user: Usuario) {
     const op = await this.prisma.ordenProduccion.findUnique({
       where: { id: dto.opId },
@@ -211,11 +301,15 @@ export class DespachoService {
     const linesIn = empaque ? empaque.lines : dto.lines;
 
     const codigos = [...new Set((parCodesIn ?? []).map((c) => normalizarCodigoPar(c)).filter(Boolean))];
+    const substitutionReason = dto.substitutionReason?.trim() || null;
+    if (substitutionReason && user.role !== 'GERENTE' && user.role !== 'ADMIN')
+      throw new ForbiddenException('Solo gerencia puede autorizar que salga otra marca en lugar de lo pedido');
     let escaneo: { pares: any[]; plan: PlanEscaneo } | null = null;
     if (parCodesIn) {
       if (codigos.length !== parCodesIn.length) throw new BadRequestException('Hay códigos de par repetidos en el despacho');
-      escaneo = await this.planearEscaneo(op, codigos, linesIn ?? []);
+      escaneo = await this.planearEscaneo(op, codigos, linesIn ?? [], !!substitutionReason);
     }
+    const substitutions = escaneo?.plan.substitutions ?? [];
     const lineasPedidas = escaneo ? escaneo.plan.lines : (linesIn ?? null);
     // Lo que sale por cantidad, sin leer su sticker (`lines`, o todo en el despacho de siempre).
     const sinCodigo = new Set((linesIn ?? []).filter((l) => l.quantity > 0).map((l) => l.opLineaTallaId));
@@ -243,7 +337,9 @@ export class DespachoService {
     // de la transacción, después del traslado; acá solo se valida el resto.
     const hayTraslado = (escaneo?.plan.faltantes.length ?? 0) > 0;
     let plan!: ReturnType<typeof planDispatch>;
-    const planear = (ts: TallaDespachable[]) => {
+    const planear = (ts: TallaDespachable[]): DispatchPlan => {
+      // Todo lo que sale es de otra marca: de lo pedido no sale nada.
+      if (substitutions.length && lineasPedidas?.length === 0) return { takes: [], perTalla: new Map(), total: 0, closesOp: false };
       try {
         return planDispatch(ts, lineasPedidas);
       } catch (e) {
@@ -318,6 +414,8 @@ export class DespachoService {
       for (const [id, c] of plan.perTalla)
         await tx.ordenProduccionLineaTalla.update({ where: { id }, data: { dispatched: { increment: c } } });
 
+      const substitutionLines = await this.shipSubstitutes(tx, op, substitutions, consecutivo, user.sub);
+
       // El despacho total sale con TODO lo reservado: si le llegó una reserva nueva
       // (recibió pares) en el medio, quedaría colgando de una OP cerrada.
       if (!parcial && tallaIds.length > 0) {
@@ -364,9 +462,17 @@ export class DespachoService {
           motivoAutorizacion: bloqueada ? (dto.motivo ?? null) : null,
           deliveryNumber,
           isFinal: cierra,
-          lineas: { create: lineas },
+          lineas: { create: [...lineas, ...substitutionLines] },
         },
       });
+      if (substitutions.length)
+        await tx.dispatchSubstitution.createMany({
+          data: substitutions.map((s) => ({
+            despachoId: despacho.id, opLineaTallaId: s.opLineaTallaId, orderedProductId: s.orderedProductId,
+            shippedProductId: s.shippedProductId, sizeId: s.tallaId, quality: s.calidad, quantity: s.quantity,
+            reason: substitutionReason!, authorizedById: user.sub,
+          })),
+        });
 
       // Los pares escaneados quedan atados a este despacho (y ya no pueden salir otra vez).
       if (escaneo) {
@@ -383,7 +489,10 @@ export class DespachoService {
             })),
           );
           const idDeCodigo = new Map<string, number>(escaneo.pares.map((p: any) => [p.codigo, p.id]));
-          for (const row of buildPackageRows(empaque.packages, tallaDeCodigo, refs)) {
+          const productoDeCodigo = new Map<string, number>(
+            escaneo.plan.asignacion.filter((a) => a.shippedProductId != null).map((a) => [codigoDe.get(a.parId) as string, a.shippedProductId!]),
+          );
+          for (const row of buildPackageRows(empaque.packages, tallaDeCodigo, refs, productoDeCodigo)) {
             const creado = await tx.dispatchPackage.create({
               data: { despachoId: despacho.id, number: row.number, type: row.type, lines: { create: row.lines } },
             });

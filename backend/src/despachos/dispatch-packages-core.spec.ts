@@ -66,3 +66,18 @@ describe('packingRows', () => {
     expect(rows[1].sizes).toEqual({ 38: 10, 41: 10 });
   });
 });
+
+describe('bultos con un cambio autorizado', () => {
+  it('el bulto lleva el producto que salió, no el pedido', () => {
+    const rows = buildPackageRows(
+      [{ number: 1, type: 'BAG', parCodes: ['A', 'B'], lines: [] }],
+      new Map([['A', 70], ['B', 70]]),
+      [{ opLineaTallaId: 70, productoConfiguradoId: 16, tallaId: 6, calidad: 'PRIMERA' }],
+      new Map([['B', 99]]),
+    );
+    expect(rows[0].lines).toEqual([
+      { productoConfiguradoId: 16, tallaId: 6, calidad: 'PRIMERA', cantidad: 1 },
+      { productoConfiguradoId: 99, tallaId: 6, calidad: 'PRIMERA', cantidad: 1 },
+    ]);
+  });
+});
