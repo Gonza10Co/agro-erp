@@ -34,6 +34,28 @@ function addressOf(pl: PackingList): string | null {
   return address && plain(address) !== plain(pl.destino.ciudad) ? address : null;
 }
 
+/** Raya para llenar a mano lo que falta en el rótulo. */
+const PARA_LLENAR = '____________________';
+
+/**
+ * Lo que le falta al destinatario para que el rótulo sirva (JP, 11-dic: rótulo incompleto).
+ * Vacío = completo. La dirección que solo repite la ciudad cuenta como faltante.
+ */
+export function faltantesRotulo(pl: PackingList): ('ciudad' | 'dirección')[] {
+  const faltan: ('ciudad' | 'dirección')[] = [];
+  if (!(pl.destino.ciudad ?? '').trim()) faltan.push('ciudad');
+  if (!addressOf(pl)) faltan.push('dirección');
+  return faltan;
+}
+
+/** Aviso para la pantalla: qué falta y dónde se corrige. null si está completo. */
+export function avisoRotuloIncompleto(pl: PackingList): string | null {
+  const faltan = faltantesRotulo(pl);
+  if (!faltan.length) return null;
+  return `Rótulos del DSP-${pl.consecutivo} sin ${faltan.join(' ni ')}: salen con una raya para llenar a mano. ` +
+    `Para corregirlo, edita "Entrega en" en el pedido OC-${pl.ocConsecutivo} y vuelve a bajarlos.`;
+}
+
 export function nombrePdfRotulos(pl: PackingList): string {
   return `rotulos DSP-${pl.consecutivo} ${pl.cliente.nombre.replace(/[\\/:*?"<>|]/g, ' ').trim()}.pdf`;
 }
@@ -92,17 +114,19 @@ function rotuloBolsa(doc: Doc, pl: PackingList, b: BultoRotulo, total: number, t
   const cliente = doc.splitTextToSize(pl.cliente.nombre.toUpperCase(), ancho - 2 * m) as string[];
   doc.text(cliente, cx, y, { align: 'center' });
   y += 8 * cliente.length + 8;
-  const ciudad = (pl.destino.ciudad ?? '').toUpperCase();
+  const ciudad = (pl.destino.ciudad ?? '').trim().toUpperCase();
   if (ciudad) {
     doc.text(ciudad, cx, y, { align: 'center' });
     const w = doc.getTextWidth(ciudad);
     doc.line(cx - w / 2, y + 1, cx + w / 2, y + 1);
+  } else {
+    // Sin ciudad: queda marcada la raya para llenarla a mano.
+    doc.setFontSize(12);
+    doc.text(`CIUDAD: ${PARA_LLENAR}`, cx, y, { align: 'center' });
   }
   const address = addressOf(pl);
-  if (address) {
-    y += 8; doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-    doc.text(address, cx, y, { align: 'center', maxWidth: ancho - 2 * m });
-  }
+  y += 8; doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+  doc.text(address ?? `DIRECCION: ${PARA_LLENAR}`, cx, y, { align: 'center', maxWidth: ancho - 2 * m });
 
   // Referencia y número de bolsa.
   const tx = x0 + m, tw = ancho - 2 * m, c1 = 42, fila = 24;
@@ -148,18 +172,20 @@ function rotuloCaja(doc: Doc, pl: PackingList, c: BultoRotulo, total: number): v
   y += 7; doc.text(REMITENTE.correo, tx, y);
 
   doc.setFontSize(24);
-  const campo = (etiqueta: string, valor: string | null | undefined) => {
-    if (!valor) return;
-    const lineas = doc.splitTextToSize(`${etiqueta}: ${valor}`.toUpperCase(), CARTA.ancho - 2 * m) as string[];
+  // obligatorio: si falta, sale la raya para llenarlo a mano en vez de desaparecer.
+  const campo = (etiqueta: string, valor: string | null | undefined, obligatorio = false) => {
+    const texto = (valor ?? '').trim() || (obligatorio ? PARA_LLENAR : '');
+    if (!texto) return;
+    const lineas = doc.splitTextToSize(`${etiqueta}: ${texto}`.toUpperCase(), CARTA.ancho - 2 * m) as string[];
     y += 15; doc.text(lineas, m, y);
     y += 11 * (lineas.length - 1);
   };
   y += 6;
   campo('PARA', pl.cliente.nombre);
   campo('NIT', pl.cliente.nit);
-  campo('CIUDAD', pl.destino.ciudad);
+  campo('CIUDAD', pl.destino.ciudad, true);
   campo('TELEFONO', pl.destino.telefono);
-  campo('DIRECCION', addressOf(pl));
+  campo('DIRECCION', addressOf(pl), true);
 
   doc.setFont('helvetica', 'bolditalic'); doc.setFontSize(28);
   const yc = Math.max(y + 24, CARTA.alto - 34);

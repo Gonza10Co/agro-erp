@@ -18,6 +18,7 @@ import { ActualizarOCDto } from './dto/actualizar-oc.dto';
 import { CambiarFechaEntregaDto } from './dto/cambiar-fecha-entrega.dto';
 import { CambiarFechaPedidoClienteDto } from './dto/cambiar-fecha-pedido-cliente.dto';
 import { CambiarVendedorDto } from './dto/cambiar-vendedor.dto';
+import { CambiarDestinoDto } from './dto/cambiar-destino.dto';
 import { FollowUpNoteDto } from './dto/follow-up-note.dto';
 
 @UseGuards(JwtAuthGuard)
@@ -62,6 +63,13 @@ export class OcController {
     @Body() dto: CambiarVendedorDto,
   ) {
     return this.oc.cambiarVendedor(id, dto.vendedor ?? null);
+  }
+  /** Sede y dirección de entrega: se corrigen en cualquier estado salvo anulado (llega al rótulo). */
+  @Patch(':id/destino') cambiarDestino(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CambiarDestinoDto,
+  ) {
+    return this.oc.cambiarDestino(id, dto);
   }
   @Patch(':id/fecha-pedido-cliente') cambiarFechaPedidoCliente(
     @Param('id', ParseIntPipe) id: number,

@@ -1,5 +1,5 @@
 import { PackingList } from '../../core/api/models/pedidos.models';
-import { nombrePdfRotulos, pdfRotulos } from './packing-labels-pdf';
+import { avisoRotuloIncompleto, faltantesRotulo, nombrePdfRotulos, pdfRotulos } from './packing-labels-pdf';
 
 const fila = (over: any) => ({ package: 1, type: 'BAG', producto: 'FORTIA', referencia: 'FORTIA', marca: 'FORTIA', calidad: 'PRIMERA', sizes: { 41: 20 }, total: 20, ...over });
 const pl = (rows: any[]): PackingList => ({
@@ -34,14 +34,33 @@ describe('rótulos de los bultos', () => {
     expect(crudo).toContain('(CONTIENE: CALZADO)');
   });
 
-  it('bolsa y caja llevan el logo, y la dirección no sale si solo repite la ciudad', async () => {
+  it('bolsa y caja llevan el logo, y la dirección que solo repite la ciudad sale como faltante', async () => {
     const p = pl([fila({ package: 1 }), fila({ package: 2, type: 'BOX' })]);
     p.destino = { ...p.destino, ciudad: 'IBAGUE', direccion: 'Ibagué ' };
     const crudo = (await pdfRotulos(p)).output();
     expect(crudo.split('(AGROINDUSTRIAL S.A.S)').length - 1).toBe(2);
     expect(crudo).toContain('(CIUDAD: IBAGUE)');
-    expect(crudo).not.toContain('DIRECCION:');
+    expect(crudo).toContain('(DIRECCION: ____________________)');
     expect(crudo).not.toMatch(/\(Ibagu/);
+    expect(faltantesRotulo(p)).toEqual(['dirección']);
+  });
+
+  it('sin ciudad ni dirección: los dos campos salen con raya para llenar y hay aviso', async () => {
+    const p = pl([fila({ package: 1 }), fila({ package: 2, type: 'BOX' })]);
+    p.destino = { ...p.destino, ciudad: null, direccion: null };
+    const crudo = (await pdfRotulos(p)).output();
+    // Bolsa y caja marcan los dos faltantes.
+    expect(crudo.split('(CIUDAD: ____________________)').length - 1).toBe(2);
+    expect(crudo.split('(DIRECCION: ____________________)').length - 1).toBe(2);
+    expect(faltantesRotulo(p)).toEqual(['ciudad', 'dirección']);
+    const aviso = avisoRotuloIncompleto(p) as string;
+    expect(aviso).toContain('DSP-12 sin ciudad ni dirección');
+    expect(aviso).toContain('OC-72');
+  });
+
+  it('con ciudad y dirección no hay aviso', () => {
+    expect(faltantesRotulo(pl([]))).toEqual([]);
+    expect(avisoRotuloIncompleto(pl([]))).toBeNull();
   });
 
   it('sin bultos no hay rótulos que imprimir', async () => {

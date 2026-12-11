@@ -236,6 +236,37 @@ export class OcService {
     });
   }
 
+  /**
+   * Sede y dirección de entrega: se corrigen en cualquier estado, salvo anulado (JP, 11-dic:
+   * un rótulo salió incompleto con el pedido ya cerrado). El despacho guarda su propia copia
+   * de la dirección al crearse, así que el cambio se lleva también a los despachos del pedido
+   * que seguían con la dirección vieja; uno corregido a mano no se pisa.
+   */
+  async cambiarDestino(id: number, dto: { sedeEntregaId?: number; direccionDespacho?: string }) {
+    const oc = await this.prisma.ordenCompra.findUnique({ where: { id } });
+    if (!oc) throw new NotFoundException(`OC ${id} no existe`);
+    if (oc.estado === 'ANULADA') {
+      throw new BadRequestException('Un pedido anulado no se edita');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const { sedeEntregaId, direccionDespacho } = await this.resolverDestino(tx, oc.clienteId, dto);
+      const anterior = oc.direccionDespacho ?? null;
+      const despachos = await tx.despacho.updateMany({
+        where: {
+          op: { ocId: id },
+          OR: anterior == null ? [{ direccionEntrega: null }] : [{ direccionEntrega: null }, { direccionEntrega: anterior }],
+        },
+        data: { direccionEntrega: direccionDespacho },
+      });
+      const updated = await tx.ordenCompra.update({
+        where: { id },
+        data: { sedeEntregaId, direccionDespacho },
+        select: { id: true, sedeEntregaId: true, direccionDespacho: true },
+      });
+      return { ...updated, despachosActualizados: despachos.count };
+    });
+  }
+
   /** El día en que el cliente puso el pedido se corrige en cualquier estado, salvo anulado. */
   async cambiarFechaPedidoCliente(id: number, fechaPedidoCliente: string | null) {
     const oc = await this.prisma.ordenCompra.findUnique({ where: { id } });

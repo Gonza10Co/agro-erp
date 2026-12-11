@@ -598,3 +598,17 @@ describe('DespachoService', () => {
     });
   });
 });
+
+describe('deliveryAddress', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { deliveryAddress } = require('./despacho.service');
+  it('salta la dirección que solo repite la ciudad', () => {
+    expect(deliveryAddress('PEREIRA', ['PEREIRA', null, 'pereira ', 'CALLE 41 # 11-57'])).toBe('CALLE 41 # 11-57');
+  });
+  it('respeta el orden y compara sin tildes', () => {
+    expect(deliveryAddress('IBAGUÉ', ['Ibague', 'CRA 5 # 1-2', 'OTRA'])).toBe('CRA 5 # 1-2');
+  });
+  it('sin ninguna útil da null', () => {
+    expect(deliveryAddress('CALI', ['CALI', '', null])).toBeNull();
+  });
+});

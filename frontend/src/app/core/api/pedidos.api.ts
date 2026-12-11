@@ -23,6 +23,10 @@ export class PedidosApi {
   /** El día en que el cliente puso el pedido (no futuro); null la borra. */
   cambiarFechaPedidoClienteOC(id: number, fechaPedidoCliente: string | null) { return this.http.patch<OrdenCompra>(`${this.oc}/${id}/fecha-pedido-cliente`, { fechaPedidoCliente }); }
   /** El vendedor se escribe en cualquier estado (menos anulado); vacío lo borra. */
+  /** Sede y dirección de entrega: se corrigen en cualquier estado salvo anulado; llegan a los despachos y al rótulo. */
+  cambiarDestinoOC(id: number, destino: { sedeEntregaId?: number; direccionDespacho?: string }) {
+    return this.http.patch<Pick<OrdenCompra, 'id' | 'sedeEntregaId' | 'direccionDespacho'> & { despachosActualizados: number }>(`${this.oc}/${id}/destino`, destino);
+  }
   cambiarVendedorOC(id: number, vendedor: string | null) { return this.http.patch<Pick<OrdenCompra, 'id' | 'vendedor'>>(`${this.oc}/${id}/vendedor`, { vendedor }); }
   /** Novedad del pedido (por qué va demorado): se escribe en cualquier estado; vacía la borra. */
   setFollowUpNoteOC(id: number, note: string | null) {

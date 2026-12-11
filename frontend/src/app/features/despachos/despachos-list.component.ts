@@ -9,7 +9,7 @@ import { FacturasApi } from '../../core/api/facturas.api';
 import { DespachoListItem } from '../../core/api/models/pedidos.models';
 import { deliveryLabel } from '../../shared/dispatch/dispatch-labels';
 import { hojaListaEmbarque, nombreArchivoEmbarque } from '../../shared/dispatch/packing-list';
-import { descargarRotulos } from '../../shared/dispatch/packing-labels-pdf';
+import { avisoRotuloIncompleto, descargarRotulos } from '../../shared/dispatch/packing-labels-pdf';
 import { descargarXlsx } from '../../shared/xlsx/xlsx-mini';
 import { motivoFalloEtiqueta } from '../fabricacion/etiqueta-par-pdf';
 
@@ -56,6 +56,7 @@ import { motivoFalloEtiqueta } from '../fabricacion/etiqueta-par-pdf';
           <div class="empty"><h4>Sin despachos todavía</h4><p class="cell-sub">Los despachos aparecerán acá cuando se despache una OP.</p></div>
         }
         @if (error()) { <p style="color:var(--error);font-size:var(--text-sm);margin-top:var(--sp-3)">{{ error() }}</p> }
+        @if (avisoRotulo()) { <p class="aviso-rotulo" role="status" style="color:var(--warning);font-size:var(--text-sm);margin-top:var(--sp-3)">{{ avisoRotulo() }}</p> }
       </div></div>
     </div>
   `,
@@ -112,6 +113,8 @@ export class DespachosListComponent implements OnInit {
 
   /** Qué despacho está bajando su lista o sus rótulos (uno a la vez). */
   bajando = signal<number | null>(null);
+  /** Rótulo sin ciudad o sin dirección: qué falta y dónde corregirlo. */
+  avisoRotulo = signal<string | null>(null);
 
   /** La lista de embarque en Excel: una fila por bulto con los pares por talla. */
   listaEmbarque(d: DespachoListItem): void {
@@ -126,9 +129,11 @@ export class DespachosListComponent implements OnInit {
   /** Los rótulos de los bultos en PDF (bolsas de a dos por hoja, cajas de a una). */
   rotulos(d: DespachoListItem): void {
     if (this.bajando() !== null) return;
-    this.bajando.set(d.id); this.error.set('');
+    this.bajando.set(d.id); this.error.set(''); this.avisoRotulo.set(null);
     this.api.packingList(d.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (pl) => {
+        // Salen igual (con raya para llenar a mano), pero se avisa qué falta y dónde corregirlo.
+        this.avisoRotulo.set(avisoRotuloIncompleto(pl));
         descargarRotulos(pl)
           .catch((e) => this.error.set(motivoFalloEtiqueta(e, 'generar los rótulos')))
           .finally(() => this.bajando.set(null));

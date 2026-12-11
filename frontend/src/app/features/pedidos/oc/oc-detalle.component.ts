@@ -5,7 +5,8 @@ import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { PedidosApi } from '../../../core/api/pedidos.api';
 import { LineasApi, Linea } from '../../../core/api/lineas.api';
-import { OrdenCompra, OCLinea, EstadoOP, ResumenCosteoOC } from '../../../core/api/models/pedidos.models';
+import { ClientesApi } from '../../../core/api/clientes.api';
+import { OrdenCompra, OCLinea, EstadoOP, ResumenCosteoOC, SedeCliente } from '../../../core/api/models/pedidos.models';
 import { AuthService } from '../../../core/auth/auth.service';
 import { puedeEditar, puedeVerSeccion } from '../../../core/auth/modulos';
 import { ToastService } from '../../../core/notificaciones/toast.service';
@@ -62,7 +63,37 @@ interface LineaEdit {
                    (change)="guardarVendedor($any($event.target).value)" />
           }
         </span></div>
-        <div class="kv"><span class="k">Entrega en</span><span class="v">{{ o.direccionDespacho || '—' }}</span></div>
+        <!-- Se corrige en cualquier estado salvo anulado, también cerrado (JP, 11-dic: rótulo incompleto). -->
+        <div class="kv"><span class="k">Entrega en</span><span class="v">
+          @if (!editandoDestino()) {
+            {{ o.direccionDespacho || '—' }}
+            @if (puedeEditar && o.estado !== 'ANULADA' && !editando()) {
+              <button class="btn btn-ghost btn-sm btn-editar-destino" type="button" (click)="editarDestino()">Editar</button>
+            }
+          } @else {
+            <span class="destino-edit">
+              @if (destinoSedes().length > 0) {
+                <select class="input destino-sede" aria-label="Sede de entrega" [ngModel]="destinoSedeId()" (ngModelChange)="destinoSedeId.set($event)" name="destinoSede">
+                  @for (s of destinoSedes(); track s.id) {
+                    <option [ngValue]="s.id">{{ s.nombre }}: {{ s.direccion }}, {{ s.ciudad }}@if (s.esPrincipal) { (principal) }</option>
+                  }
+                  <option [ngValue]="null">Otra dirección…</option>
+                </select>
+              }
+              @if (destinoSedeId() === null) {
+                <input class="input destino-direccion" type="text" maxlength="300" aria-label="Dirección de entrega"
+                       placeholder="Dirección, ciudad" [(ngModel)]="destinoTexto" name="destinoTexto" />
+              }
+              @if (o.ordenProduccion) {
+                <span class="cell-sub">El cambio llega a los despachos del pedido y a sus rótulos.</span>
+              }
+              <span class="destino-acc">
+                <button class="btn btn-ghost btn-sm" type="button" [disabled]="guardandoDestino()" (click)="editandoDestino.set(false)">Cancelar</button>
+                <button class="btn btn-primary btn-sm btn-guardar-destino" type="button" [class.is-loading]="guardandoDestino()" [disabled]="guardandoDestino()" (click)="guardarDestino()">Guardar</button>
+              </span>
+            </span>
+          }
+        </span></div>
         @if (o.observaciones) {
           <div class="kv"><span class="k">Observaciones</span><span class="v obs-oc">{{ o.observaciones }}</span></div>
         }
@@ -241,6 +272,8 @@ interface LineaEdit {
   `,
   styles: [`
     .obs-oc{white-space:pre-wrap}
+    .destino-edit{display:flex;flex-direction:column;gap:var(--sp-2);width:100%}
+    .destino-acc{display:flex;gap:var(--sp-2);justify-content:flex-end}
     .novedad{margin-top:var(--sp-4);padding:var(--sp-3);border:var(--bw) solid var(--warning);border-radius:var(--r-sm);background:var(--warning-subtle)}
     .novedad.novedad-vacia{border-color:var(--border);background:transparent}
     .novedad-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);margin-bottom:var(--sp-2)}
@@ -258,6 +291,7 @@ interface LineaEdit {
 export class OcDetalleComponent implements OnInit {
   private readonly api = inject(PedidosApi);
   private readonly lineasApi = inject(LineasApi);
+  private readonly clientesApi = inject(ClientesApi);
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);
@@ -442,6 +476,69 @@ export class OcDetalleComponent implements OnInit {
           this.changed.emit();
         },
         error: (e) => { this.guardandoNota.set(false); this.error.set(this.msg(e)); },
+      });
+  }
+
+  /** Destino del pedido: se corrige en cualquier estado salvo anulado (llega al rótulo). */
+  editandoDestino = signal(false);
+  guardandoDestino = signal(false);
+  destinoSedes = signal<SedeCliente[]>([]);
+  destinoSedeId = signal<number | null>(null);
+  destinoTexto = '';
+
+  editarDestino(): void {
+    const o = this.oc();
+    if (!o) return;
+    this.error.set('');
+    this.destinoTexto = o.sedeEntregaId == null ? (o.direccionDespacho ?? '') : '';
+    this.destinoSedeId.set(o.sedeEntregaId ?? null);
+    this.destinoSedes.set([]);
+    this.editandoDestino.set(true);
+    // Las sedes se piden al abrir: el detalle no las necesita para mostrarse.
+    this.clientesApi.listarSedes(o.clienteId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (sedes) => {
+          const activas = sedes.filter((s) => s.activo);
+          this.destinoSedes.set(activas);
+          // Si la sede del pedido ya no está activa, se pasa a dirección a mano con el texto actual.
+          if (this.destinoSedeId() != null && !activas.some((s) => s.id === this.destinoSedeId())) {
+            this.destinoSedeId.set(null);
+            this.destinoTexto = o.direccionDespacho ?? '';
+          }
+        },
+        error: () => {
+          this.destinoSedes.set([]);
+          this.destinoSedeId.set(null);
+          this.destinoTexto = o.direccionDespacho ?? '';
+        },
+      });
+  }
+
+  guardarDestino(): void {
+    if (this.guardandoDestino()) return;
+    const sedeId = this.destinoSedeId();
+    const texto = this.destinoTexto.trim();
+    if (sedeId == null && !texto) {
+      this.error.set('Escribe la dirección de entrega o elige una sede');
+      return;
+    }
+    const dto = sedeId != null ? { sedeEntregaId: sedeId } : { direccionDespacho: texto };
+    this.guardandoDestino.set(true);
+    this.error.set('');
+    this.api.cambiarDestinoOC(this.ocId(), dto)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.guardandoDestino.set(false);
+          this.editandoDestino.set(false);
+          const o = this.oc();
+          if (o) this.oc.set({ ...o, sedeEntregaId: r.sedeEntregaId ?? null, direccionDespacho: r.direccionDespacho ?? null });
+          const n = r.despachosActualizados ?? 0;
+          this.toast.exito(n > 0 ? `Dirección guardada y llevada a ${n} despacho(s)` : 'Dirección guardada');
+          this.changed.emit();
+        },
+        error: (e) => { this.guardandoDestino.set(false); this.error.set(this.msg(e)); },
       });
   }
 
