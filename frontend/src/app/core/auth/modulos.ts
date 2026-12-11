@@ -113,6 +113,8 @@ export type Seccion =
   | 'ajuste-pt'
   // Carga y ajuste del inventario de materia prima por plantilla (2026-09-28).
   | 'ajuste-mp'
+  // Conteo de la bodega par por par, con sticker y pistola (2026-12-11).
+  | 'stock-count'
   // Entrega 2 — ya liberadas al cliente (se dejan acá como tablero histórico).
   | 'costo-utilidad-oc'
   | 'proforma-oc'
@@ -179,6 +181,9 @@ export const NIVEL_SECCION: Record<Seccion, NivelLiberacion> = {
   // inventarios quedaron en cero tras limpiar el demo). Sin el saldo real de materia
   // prima el amarre de insumos pide comprar todo. Aplicar exige GERENTE/ADMIN en el backend.
   'ajuste-mp': 'ENTREGADO',
+  // Conteo de bodega con sticker por par (2026-12-11): lo pidió JP para arrancar enero con
+  // toda la bodega marcada. Aplicarlo o cancelarlo exige GERENTE/ADMIN en el backend.
+  'stock-count': 'ENTREGADO',
   // Quincena 1 del rediseño lote↔par (2026-08-20). Controla la orden de corte del
   // día — programado vs. cortado, piezas repuestas y consumo real. Liberada el
   // 2026-09-11 junto con todo lo demás. ⚠️ Sigue siendo un control aparte: el
@@ -291,6 +296,7 @@ const SECCIONES_DE_ESCRITURA: readonly Seccion[] = [
   'calidad-en-planta',
   'ajuste-pt',
   'ajuste-mp',
+  'stock-count',
   'recalcular-requerimiento',
   'operar-produccion',
   'ocp-manual',

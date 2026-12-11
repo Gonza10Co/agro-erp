@@ -1,3 +1,4 @@
+import type { jsPDF as JsPdf } from 'jspdf';
 import { ParNacido, ParDetalle } from '../../core/api/models/fabricacion.models';
 
 /**
@@ -175,7 +176,8 @@ export interface DatosCaja {
   cliente: string;
   /** Una SEGUNDA se imprime marcada y sin cliente: ya no va al pedido, va a saldos. */
   calidad: 'PRIMERA' | 'SEGUNDA';
-  fecha: Date;
+  /** Día de empaque. NULL en la bodega que ya existía: no se sabe y no se inventa. */
+  fecha: Date | null;
 }
 
 /**
@@ -218,7 +220,7 @@ export function colorDePar(p: Pick<ParDetalle, 'productoConfigurado'>): string {
   return COLORES_EN_NOMBRE.find(([re]) => re.test(nombre))?.[1] ?? 'NEGRO';
 }
 
-export function datosCajaDePar(p: BoxLabelSource, fecha = new Date()): DatosCaja {
+export function datosCajaDePar(p: BoxLabelSource, fecha: Date | null = new Date()): DatosCaja {
   return {
     codigo: p.codigo,
     talla: String(p.talla?.valor ?? ''),
@@ -384,12 +386,42 @@ function imprimirUno(pdf: Blob, doc: DocImpresion): Promise<void> {
   });
 }
 
+/**
+ * Una tanda de stickers de caja en un solo trabajo de impresión, uno por página (conteo de
+ * bodega). Si la impresora falla baja el PDF: los códigos ya existen y no se deben perder.
+ */
+export async function printBoxLabels(
+  ds: DatosCaja[],
+  deps: { imprimir?: (pdf: Blob) => Promise<void>; bajar?: (doc: { save(n: string): unknown }, nombre: string) => void } = {},
+): Promise<ResultadoImpresion> {
+  const { imprimir = printPdfBlob, bajar = (doc, nombre) => doc.save(nombre) } = deps;
+  const doc = await boxLabelsPdf(ds);
+  try {
+    await imprimir(doc.output('blob'));
+    return { via: 'impresora' };
+  } catch (e) {
+    bajar(doc, `cajas-${ds[0].codigo}-a-${ds[ds.length - 1].codigo}.pdf`);
+    return { via: 'descarga', motivo: motivoFalloEtiqueta(e, 'mandar a la impresora') };
+  }
+}
+
 /** El PDF del sticker de la caja, sin bajarlo. */
-export async function boxLabelPdf(d: DatosCaja) {
+export const boxLabelPdf = (d: DatosCaja) => boxLabelsPdf([d]);
+
+/** Varios stickers de caja en un PDF, uno por página. */
+export async function boxLabelsPdf(ds: DatosCaja[]) {
   const { jsPDF, toDataURL } = await libs();
   const { ancho, alto } = STICKER_CAJA;
   const doc = new jsPDF({ unit: 'mm', format: [ancho, alto], orientation: 'landscape' });
-  const qr = await toDataURL(d.codigo, { margin: 0, width: 300, errorCorrectionLevel: 'M' });
+  for (const [i, d] of ds.entries()) {
+    if (i > 0) doc.addPage([ancho, alto], 'landscape');
+    drawBoxLabel(doc, d, await toDataURL(d.codigo, { margin: 0, width: 300, errorCorrectionLevel: 'M' }));
+  }
+  return doc;
+}
+
+function drawBoxLabel(doc: JsPdf, d: DatosCaja, qr: string): void {
+  const { ancho } = STICKER_CAJA;
 
   /** Texto centrado en una línea: se achica hasta caber y, si ni así, se corta. */
   const line = (text: string, x: number, y: number, maxWidth: number, size: number, min: number): void => {
@@ -440,10 +472,9 @@ export async function boxLabelPdf(d: DatosCaja) {
   }
 
   const f = d.fecha;
-  const fecha = `${String(f.getDate()).padStart(2, '0')}/${String(f.getMonth() + 1).padStart(2, '0')}/${f.getFullYear()}`;
+  const fecha = f && `${String(f.getDate()).padStart(2, '0')}/${String(f.getMonth() + 1).padStart(2, '0')}/${f.getFullYear()}`;
   // Todo en Arial (Helvetica) y en negrilla: en la térmica, la letra delgada de 6 pt
   // salía borrosa (Valen, 28-nov y 1-dic). La fecha se queda visible (Mauricio, 30-nov).
   doc.setFont('helvetica', 'bold');
-  line(`${d.codigo}  ·  empacado ${fecha}`, ancho / 2, 27.9, 55, 7, 5.5);
-  return doc;
+  line(fecha ? `${d.codigo}  ·  empacado ${fecha}` : d.codigo, ancho / 2, 27.9, 55, 7, 5.5);
 }

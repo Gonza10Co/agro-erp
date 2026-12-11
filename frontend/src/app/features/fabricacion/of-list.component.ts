@@ -38,7 +38,7 @@ import { agruparPrograma } from './programa-of';
               <div class="rp-datos">
                 <span class="rp-codigo mono">{{ p.codigo }}</span>
                 <span class="rp-talla">Talla {{ p.talla.valor }}</span>
-                <span class="cell-sub">{{ p.productoConfigurado?.nombreComercial }} · OF-{{ p.of.consecutivo }}</span>
+                <span class="cell-sub">{{ p.productoConfigurado?.nombreComercial }} · {{ p.of ? 'OF-' + p.of.consecutivo : 'Conteo de bodega' }}</span>
                 <span class="cell-sub">{{ ubicacion(p) }}</span>
               </div>
               @if (fueraDeFlujo(p)) {

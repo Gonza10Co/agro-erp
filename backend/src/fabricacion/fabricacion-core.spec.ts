@@ -468,6 +468,7 @@ describe('normalizarCodigoPar', () => {
     ['OF19_0021', 'OF19-0021'],
     ['OF19 - 21', 'OF19-0021'],
     ['OF9006-12345', 'OF9006-12345'],
+    ["inv1'21", 'INV1-0021'], // sticker de un par de bodega
   ])('%j → %s', (crudo, esperado) => {
     expect(normalizarCodigoPar(crudo)).toBe(esperado);
   });

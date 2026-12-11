@@ -1,7 +1,7 @@
 import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import {
   motivoFalloEtiqueta, nombrePdfLenguas, pdfEtiquetasLengua, ETIQUETA_LENGUA, toDataURLDe,
-  printPdfBlob, printBoxLabel, iframesImpresionVivos, ESPERA_CARGA_IMPRESION_MS, RESPIRO_VISOR_MS,
+  DatosCaja, printPdfBlob, printBoxLabel, printBoxLabels, boxLabelsPdf, iframesImpresionVivos, ESPERA_CARGA_IMPRESION_MS, RESPIRO_VISOR_MS,
   VIDA_IFRAME_MS, MAX_IFRAMES_IMPRESION, datosCajaDePar, esDeLaFabrica, colorDePar,
 } from './etiqueta-par-pdf';
 import { ParNacido } from '../../core/api/models/fabricacion.models';
@@ -244,5 +244,28 @@ describe('color de la bota en el sticker de la caja', () => {
   it('sin color en el nombre sale NEGRO, que es la mayoría', () => {
     expect(colorDePar(par('ALPACA · Con puntera'))).toBe('NEGRO');
     expect(datosCajaDePar(par('FORTIA')).color).toBe('NEGRO');
+  });
+});
+
+describe('stickers de caja por tanda (conteo de bodega)', () => {
+  const box: DatosCaja = { codigo: 'INV1-0001', talla: '39', referencia: '107', producto: 'FORTIA', marca: 'FORTIA', color: 'NEGRO', cliente: '', calidad: 'PRIMERA', fecha: null };
+
+  it('saca una página por par y, sin fecha, no dice cuándo se empacó', async () => {
+    const doc = await boxLabelsPdf([box, { ...box, codigo: 'INV1-0002' }]);
+    expect(doc.getNumberOfPages()).toBe(2);
+    const raw = doc.output();
+    expect(raw).toContain('INV1-0001');
+    expect(raw).toContain('INV1-0002');
+    expect(raw).not.toContain('empacado');
+  });
+
+  it('manda toda la tanda en un solo trabajo y, si falla, la baja en PDF', async () => {
+    const imprimir = jasmine.createSpy().and.resolveTo();
+    expect(await printBoxLabels([box, box], { imprimir })).toEqual({ via: 'impresora' });
+    expect(imprimir).toHaveBeenCalledTimes(1);
+    const bajar = jasmine.createSpy();
+    const r = await printBoxLabels([box, { ...box, codigo: 'INV1-0002' }], { imprimir: () => Promise.reject(new Error('x')), bajar });
+    expect(r.via).toBe('descarga');
+    expect(bajar.calls.mostRecent().args[1]).toBe('cajas-INV1-0001-a-INV1-0002.pdf');
   });
 });

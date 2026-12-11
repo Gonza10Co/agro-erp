@@ -38,6 +38,7 @@ describe('DespachoService', () => {
     par: { findMany: jest.fn() },
     despachoPar: { createMany: jest.fn() },
     dispatchPackage: { create: jest.fn() },
+    stockCountProduct: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   prisma.$transaction = jest.fn((cb: any) => cb(prisma));
   const reasignacion: any = { moveEnTx: jest.fn(), takeFreeEnTx: jest.fn().mockResolvedValue(0) };
@@ -56,6 +57,14 @@ describe('DespachoService', () => {
     // Lo que se relee adentro de la transacción para decidir si la OP se cierra:
     // sin tallas = todo despachado (los tests del despacho total).
     prisma.ordenProduccionLineaTalla.findMany.mockResolvedValue([]);
+  });
+
+  it('con la bodega en conteo no despacha por cantidad un producto que se está contando', async () => {
+    prisma.ordenProduccion.findUnique.mockResolvedValue(opBase());
+    prisma.stockCountProduct.findFirst.mockResolvedValueOnce({ count: { number: 1 }, product: { nombreComercial: 'FORTIA' } });
+    await expect(service.despachar({ opId: 1 } as any, gerente)).rejects.toThrow('FORTIA solo puede salir leyendo el código');
+    expect(prisma.stockCountProduct.findFirst.mock.calls[0][0].where.productId).toEqual({ in: [7] });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('404 si la OP no existe', async () => {

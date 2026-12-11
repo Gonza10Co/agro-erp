@@ -7,6 +7,7 @@ import { CatalogModule } from './catalog/catalog.module';
 import { ClientesModule } from './clientes/clientes.module';
 import { ProveedoresModule } from './proveedores/proveedores.module';
 import { InventarioModule } from './inventario/inventario.module';
+import { StockCountModule } from './stock-count/stock-count.module';
 import { OcModule } from './pedidos/oc/oc.module';
 import { OpModule } from './pedidos/op/op.module';
 import { ProyeccionModule } from './pedidos/proyeccion/proyeccion.module';
@@ -35,6 +36,7 @@ import { OperariosModule } from './operarios/operarios.module';
     ClientesModule,
     ProveedoresModule,
     InventarioModule,
+    StockCountModule,
     OcModule,
     OpModule,
     ProyeccionModule,

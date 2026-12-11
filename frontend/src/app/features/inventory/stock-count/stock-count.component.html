@@ -1,0 +1,230 @@
+<div class="page">
+  <div class="page-header">
+    <div>
+      <div class="ph-title">Conteo de bodega</div>
+      @if (count(); as c) { <div class="cell-sub">Conteo {{ c.number }}, abierto el {{ c.openedAt | date:'dd/MM/yyyy HH:mm' }} por {{ c.openedBy?.username }}</div> }
+    </div>
+    <div class="ph-actions"><a class="btn btn-secondary" routerLink="/inventario">Volver al inventario</a></div>
+  </div>
+
+  @if (error()) { <div class="msg msg-error" role="alert">{{ error() }}</div> }
+  @if (notice()) { <div class="msg msg-ok" role="status">{{ notice() }}</div> }
+
+  @if (queue.pendingCount()) {
+    <div class="msg msg-warn" role="status">
+      {{ queue.pendingCount() }} {{ queue.pendingCount() === 1 ? 'lectura guardada' : 'lecturas guardadas' }} en este equipo, sin enviar. Se envían solas cuando vuelva la señal.
+    </div>
+  }
+  @if (queue.rejected().length) {
+    <div class="msg msg-error">
+      <b>Estas lecturas no se contaron. Busca esos pares y revísalos:</b>
+      <ul>@for (r of queue.rejected(); track $index) { <li><span class="mono">{{ r.code }}</span>: {{ r.reason }}</li> }</ul>
+      <button class="btn btn-sm" type="button" (click)="queue.clearRejected()">Ya los revisé</button>
+    </div>
+  }
+
+  @if (loading()) {
+    <p class="cell-sub">Cargando…</p>
+  } @else if (count()) {
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" [attr.aria-selected]="tab() === 'label'" [class.on]="tab() === 'label'" (click)="selectTab('label')">1. Pegar stickers</button>
+      <button type="button" role="tab" [attr.aria-selected]="tab() === 'scan'" [class.on]="tab() === 'scan'" (click)="selectTab('scan')">2. Leer pares</button>
+      <button type="button" role="tab" [attr.aria-selected]="tab() === 'close'" [class.on]="tab() === 'close'" (click)="selectTab('close')">3. Revisar y cerrar</button>
+    </div>
+
+    @switch (tab()) {
+      @case ('label') {
+        <div class="card"><div class="card-body">
+          <h4>Imprimir stickers</h4>
+          <p class="cell-sub">Solo para las cajas que no tienen código. Imprimir no cambia el inventario.</p>
+          <div class="form">
+            <label class="field grow"><span class="label">Producto</span>
+              <select class="select" [ngModel]="productId()" (ngModelChange)="pickProduct($event)">
+                <option [ngValue]="null">Escoge el producto</option>
+                @for (p of count()!.products; track p.id) { <option [ngValue]="p.id">{{ p.nombreComercial }} ({{ p.codigo }})</option> }
+              </select>
+            </label>
+            <label class="field"><span class="label">Talla</span>
+              <select class="select" [ngModel]="sizeId()" (ngModelChange)="sizeId.set($event)" [disabled]="!product()">
+                <option [ngValue]="null">Talla</option>
+                @for (s of productSizes(); track s.id) { <option [ngValue]="s.id">{{ s.valor }}</option> }
+              </select>
+            </label>
+            <label class="field"><span class="label">Calidad</span>
+              <select class="select" [ngModel]="quality()" (ngModelChange)="quality.set($event)">
+                <option value="PRIMERA">Primera</option><option value="SEGUNDA">Segunda</option>
+              </select>
+            </label>
+            <label class="field"><span class="label">Cuántos pares</span>
+              <input class="input" type="number" min="1" [max]="maxLabels" [ngModel]="quantity()" (ngModelChange)="quantity.set($event)" />
+            </label>
+            <button class="btn btn-primary" type="button" [disabled]="!canPrint()" (click)="printLabels()">{{ busy() ? 'Un momento…' : 'Imprimir' }}</button>
+          </div>
+          @if ((quantity() ?? 0) > maxLabels) { <p class="form-error">Máximo {{ maxLabels }} por tanda.</p> }
+          @if (myBatch(); as b) {
+            <p class="last">
+              Última tanda: {{ b.codes.length }} de {{ b.product.nombreComercial }}, talla {{ b.size }}
+              <span class="mono">({{ b.codes[0] }} a {{ b.codes[b.codes.length - 1] }})</span>
+              <button class="btn btn-sm" type="button" (click)="sendToPrinter(b)">Volver a imprimir</button>
+            </p>
+          }
+        </div></div>
+
+        @if (labelRows().length) {
+          <div class="card"><div class="card-body">
+            <h4>{{ product()?.nombreComercial }}</h4>
+            <div class="table-wrap"><table class="table">
+              <thead><tr><th>Talla</th><th class="num">En el sistema</th><th class="num">Stickers impresos</th><th class="num">Leídos</th></tr></thead>
+              <tbody>@for (r of labelRows(); track r.key) {
+                <tr><td>{{ r.size }}@if (r.quality === 'SEGUNDA') { <span class="badge badge-warning">Segunda</span> }</td>
+                  <td class="num">{{ r.system | number }}</td><td class="num">{{ r.printed | number }}</td><td class="num">{{ r.scanned | number }}</td></tr>
+              }</tbody>
+            </table></div>
+          </div></div>
+        }
+
+        <div class="card"><div class="card-body two">
+          <div>
+            <h4>¿Un sticker se dañó o sobró?</h4>
+            <p class="cell-sub">Anúlalo con su código. Si ya se leyó, no se puede anular.</p>
+            <div class="form">
+              <input class="input" placeholder="INV1-0001" aria-label="Código del sticker dañado" [ngModel]="voidCode()" (ngModelChange)="voidCode.set($event)" />
+              <button class="btn btn-secondary" type="button" [disabled]="!voidCode().trim() || busy()" (click)="voidLabel()">Anular</button>
+            </div>
+          </div>
+          <div>
+            <h4>¿Apareció otro producto?</h4>
+            <p class="cell-sub">Agrégalo al conteo. Si no sale en la lista, <a routerLink="/catalog/configurador">ármalo primero</a>.</p>
+            @for (n of [pickerReset()]; track n) {
+              <app-buscador-select [items]="addable()" [etiqueta]="productLabel" [sub]="productSub" placeholder="Buscar producto…" (seleccionar)="addToCount($event)" />
+            }
+          </div>
+        </div></div>
+      }
+
+      @case ('scan') {
+        <div class="card"><div class="card-body">
+          <p class="cell-sub">Lee todas las cajas: las de sticker nuevo y las que ya tenían código.</p>
+          <div class="form">
+            <input #scanInput class="input scan" autocomplete="off" autocapitalize="characters" inputmode="none"
+              placeholder="Dispara la pistola aquí" aria-label="Código del par" (keydown.enter)="$event.preventDefault(); submitScan()" />
+          </div>
+          @if (lastScan(); as s) {
+            <div class="result" [attr.data-kind]="s.kind" role="status">
+              <div class="mono">{{ s.code }}</div><div class="big">{{ s.title }}</div><div>{{ s.detail }}</div>
+            </div>
+          }
+          <div class="stats">
+            <div><b>{{ sessionScans() | number }}</b><span>en este equipo</span></div>
+            <div><b>{{ totals().scanned | number }}</b><span>leídos en total</span></div>
+            <div><b>{{ totals().system | number }}</b><span>dice el sistema</span></div>
+          </div>
+        </div></div>
+        <div class="card"><div class="card-body">
+          <div class="table-wrap"><table class="table">
+            <thead><tr><th>Producto</th><th>Talla</th><th class="num">En el sistema</th><th class="num">Leídos</th></tr></thead>
+            <tbody>@for (r of rows(); track r.key) {
+              <tr><td>{{ r.product }}@if (r.quality === 'SEGUNDA') { <span class="badge badge-warning">Segunda</span> }</td><td>{{ r.size }}</td>
+                <td class="num">{{ r.system | number }}</td><td class="num">{{ r.scanned | number }}</td></tr>
+            } @empty { <tr><td colspan="4" class="cell-sub">Todavía no hay pares.</td></tr> }</tbody>
+          </table></div>
+        </div></div>
+      }
+
+      @case ('close') {
+        @if (count()!.summary; as s) {
+          <div class="card"><div class="card-body">
+            <div class="stats">
+              <div><b>{{ s.totals.system | number }}</b><span>dice el sistema</span></div>
+              <div><b>{{ s.totals.counted | number }}</b><span>encontrados</span></div>
+              <div [class.in]="s.totals.difference > 0" [class.out]="s.totals.difference < 0"><b>{{ s.totals.difference > 0 ? '+' : '' }}{{ s.totals.difference | number }}</b><span>diferencia</span></div>
+            </div>
+            <p class="cell-sub">Encontrados son los leídos más los que entraron de producción después de abrir el conteo. Si cerraras hoy, el inventario de estos productos quedaría en esa cantidad.</p>
+            <label class="only"><input type="checkbox" [ngModel]="onlyDifferences()" (ngModelChange)="onlyDifferences.set($event)" /> Mostrar solo diferencias</label>
+            <div class="table-wrap"><table class="table">
+              <thead><tr><th>Producto</th><th>Talla</th><th class="num">Sistema</th><th class="num">Reservados</th><th class="num">Leídos</th><th class="num">Llegaron</th><th class="num">Diferencia</th></tr></thead>
+              <tbody>@for (r of reviewRows(); track r.key) {
+                <tr [class.row-error]="r.error">
+                  <td>{{ r.product }}@if (r.quality === 'SEGUNDA') { <span class="badge badge-warning">Segunda</span> }@if (r.error) {
+                    <div class="form-error">{{ r.error }}</div>
+                    <div class="reserved">Reservados en:
+                      @for (o of r.reservedBy; track $index) { <a [routerLink]="['/pedidos/op', o.opId]">OC {{ o.order }}{{ o.forStock ? ' (stock)' : '' }}: {{ o.quantity }}</a> }
+                    </div>
+                  }</td>
+                  <td>{{ r.size }}</td><td class="num">{{ r.system | number }}</td><td class="num">{{ r.reserved | number }}</td>
+                  <td class="num">{{ r.scanned | number }}</td><td class="num">{{ r.arrived | number }}</td>
+                  <td class="num" [class.in]="r.difference > 0" [class.out]="r.difference < 0">{{ r.difference > 0 ? '+' : '' }}{{ r.difference | number }}</td>
+                </tr>
+              } @empty { <tr><td colspan="7" class="cell-sub">Lo leído coincide con el sistema.</td></tr> }</tbody>
+            </table></div>
+
+            @if (s.unreadLabels.length) {
+              <details><summary>{{ s.unreadLabels.length | number }} stickers impresos que nadie ha leído</summary><p class="mono codes">{{ s.unreadLabels.join('  ') }}</p></details>
+            }
+            @if (s.missingPairs.length) {
+              <details><summary>{{ s.missingPairs.length | number }} pares con código que no han aparecido</summary>
+                <p class="cell-sub">Al cerrar quedan marcados como no encontrados. Si aparecen después, se leen en otro conteo.</p>
+                <p class="mono codes">{{ s.missingPairs.join('  ') }}</p></details>
+            }
+          </div></div>
+
+          <div class="card"><div class="card-body">
+            <h4>Cerrar el conteo</h4>
+            @if (!canClose) {
+              <p class="cell-sub">Solo gerencia o administración puede cerrarlo.</p>
+            } @else {
+              @if (queue.pendingCount()) { <p class="form-error">Espera a que se envíen las lecturas guardadas en este equipo.</p> }
+              @else if (s.totals.errors) { <p class="form-error">En {{ s.totals.errors }} {{ s.totals.errors === 1 ? 'talla hay' : 'tallas hay' }} más pares reservados que encontrados. Entra al pedido y libera los que faltan; después vuelve a cerrar.</p> }
+              @else if (!s.totals.counted) { <p class="cell-sub">Todavía no se ha leído ningún par.</p> }
+              @else if (confirming() === 'apply') {
+                <p>El inventario de {{ count()!.products.length }} {{ count()!.products.length === 1 ? 'producto' : 'productos' }} va a pasar de <b>{{ s.totals.system | number }}</b> a <b>{{ s.totals.counted | number }}</b> pares. No se puede deshacer. Revisa antes que los otros equipos no tengan lecturas sin enviar.</p>
+                <div class="form">
+                  <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="apply()">Sí, dejar el inventario así</button>
+                  <button class="btn btn-secondary" type="button" (click)="confirming.set(null)">Todavía no</button>
+                </div>
+              } @else { <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="confirming.set('apply')">Aplicar al inventario</button> }
+              <div class="cancel">
+                <app-confirmar-accion etiqueta="Cancelar el conteo" pregunta="¿Cancelarlo sin cambiar el inventario?" textoConfirmar="Sí, cancelarlo"
+                  [abierto]="confirming() === 'cancel'" (pedir)="confirming.set('cancel')" (confirmar)="cancelCount()" (cancelar)="confirming.set(null)" />
+              </div>
+            }
+          </div></div>
+        }
+      }
+    }
+  } @else {
+    @if (applied(); as a) {
+      <div class="msg msg-ok">
+        <b>Conteo aplicado ({{ a.reference }}).</b> El inventario quedó en {{ a.totals.counted | number }} pares; antes decía {{ a.totals.system | number }}.
+        @if (a.missing) { {{ a.missing | number }} pares con código quedaron como no encontrados. }
+      </div>
+    }
+    <div class="card"><div class="card-body">
+      <h4>Abrir un conteo</h4>
+      <p class="cell-sub">Escoge los productos que vas a contar. Los demás no se tocan. Mientras esté abierto, estos productos solo se despachan leyendo el código de cada par.</p>
+      @for (n of [pickerReset()]; track n) {
+        <app-buscador-select [items]="addable()" [etiqueta]="productLabel" [sub]="productSub" placeholder="Buscar producto…" (seleccionar)="choose($event)" />
+      }
+      <div class="chips">
+        @for (p of chosen(); track p.id) {
+          <span class="chip">{{ p.nombreComercial }} <button type="button" [attr.aria-label]="'Quitar ' + p.nombreComercial" (click)="unchoose(p.id)">×</button></span>
+        }
+      </div>
+      <button class="btn btn-primary" type="button" [disabled]="!chosen().length || busy()" (click)="openCount()">Abrir conteo</button>
+    </div></div>
+
+    @if (history().length) {
+      <div class="card"><div class="card-body">
+        <h4>Conteos anteriores</h4>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Conteo</th><th>Abierto</th><th>Cerrado</th><th>Resultado</th></tr></thead>
+          <tbody>@for (c of history(); track c.id) {
+            <tr><td>{{ c.number }}</td><td>{{ c.openedAt | date:'dd/MM/yyyy HH:mm' }} · {{ c.openedBy?.username }}</td>
+              <td>{{ c.closedAt | date:'dd/MM/yyyy HH:mm' }} · {{ c.closedBy?.username }}</td>
+              <td>{{ c.status === 'APPLIED' ? 'Aplicado (' + c.adjustmentRef + ')' : 'Cancelado' }}</td></tr>
+          }</tbody>
+        </table></div>
+      </div></div>
+    }
+  }
+</div>

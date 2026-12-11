@@ -336,7 +336,7 @@ describe('CONSULTA (solo lectura)', () => {
 
   it('no ve las secciones que solo son botones de escritura', () => {
     for (const s of [
-      'calidad-en-planta', 'ajuste-pt', 'ajuste-mp', 'recalcular-requerimiento', 'operar-produccion',
+      'calidad-en-planta', 'ajuste-pt', 'ajuste-mp', 'stock-count', 'recalcular-requerimiento', 'operar-produccion',
       'ocp-manual', 'ocp-anular', 'factura-servicio', 'venta-segundas', 'devolver-borrador-oc',
     ] as const) {
       expect(puedeVerSeccion('CONSULTA', s)).withContext(s).toBeFalse();

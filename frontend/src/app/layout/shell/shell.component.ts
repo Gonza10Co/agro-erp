@@ -24,7 +24,7 @@ const GRUPO_POR_RUTA: [string, GrupoNav][] = [
   ['/fabricacion/ordenes', 'produccion'], ['/fabricacion/estacion', 'planta'],
   ['/fabricacion/production-by-day', 'planta'],
   ['/fabricacion', 'produccion'], ['/calidad', 'planta'],
-  ['/compras', 'compras'], ['/proveedores', 'compras'], ['/inventario', 'compras'],
+  ['/compras', 'compras'], ['/proveedores', 'compras'], ['/inventario', 'compras'], ['/inventory', 'compras'],
   ['/reportes', 'reportes'], ['/reports', 'reportes'], ['/indicadores', 'reportes'],
   ['/catalog', 'configuracion'], ['/administracion', 'configuracion'],
 ];
@@ -218,6 +218,12 @@ const GRUPO_POR_RUTA: [string, GrupoNav][] = [
           <a class="nav-item" routerLink="/inventario/ajuste-mp" routerLinkActive="is-active" title="Carga y ajuste de materiales">
             <span class="nav-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/><path d="M8 4h8M8 8h8M12 8v7M9 12l3 3 3-3"/></svg></span>
             <span class="nav-label">Carga y ajuste de materiales</span>
+          </a>
+          }
+          @if (puedeVer('inventario') && puedeVerSec('stock-count')) {
+          <a class="nav-item" routerLink="/inventory/count" routerLinkActive="is-active" title="Conteo de bodega">
+            <span class="nav-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M12 8v8M16 8v8"/></svg></span>
+            <span class="nav-label">Conteo de bodega</span>
           </a>
           }
           </div>

@@ -57,7 +57,7 @@ import { normalizarCodigoPar } from './codigo-par';
         @if (par(); as p) {
           <div class="par-card">
             <div class="mono big">{{ p.codigo }}</div>
-            <div class="cell-sub">OF-{{ p.of.consecutivo }} · Talla {{ p.talla.valor }} · en {{ label(p.celulaActual) }}@if (p.subPasoActual) { · {{ subPasoLabel(p.subPasoActual) }} }@if (p.subPasoInyeccion) { · {{ subPasoInyeccionLabel(p.subPasoInyeccion) }} }</div>
+            <div class="cell-sub">{{ p.of ? 'OF-' + p.of.consecutivo : 'Conteo de bodega' }} · Talla {{ p.talla.valor }} · en {{ label(p.celulaActual) }}@if (p.subPasoActual) { · {{ subPasoLabel(p.subPasoActual) }} }@if (p.subPasoInyeccion) { · {{ subPasoInyeccionLabel(p.subPasoInyeccion) }} }</div>
             @if (p.estado !== 'EN_PROCESO') {
               <span class="badge badge-accent">{{ estadoLabel(p.estado) }}</span>
             } @else {

@@ -16,7 +16,7 @@ import { OfflineScanQueueService } from '../offline/offline-scan-queue.service';
  * verde = registrado, amarillo = repetido o con estación saltada, rojo (fijo, hasta
  * tocarlo) = no quedó.
  *
- * No actúa en la pantalla de estación (ella tiene su propio flujo, con calidad)
+ * No actúa en la pantalla de estación ni en el conteo de bodega (tienen su propio flujo)
  * ni cuando el foco está en un campo de texto (ahí la pistola escribe normal).
  */
 @Injectable({ providedIn: 'root' })
@@ -46,6 +46,8 @@ export class PistolaGlobalService {
   alTeclear(ev: KeyboardEvent, doc: Document = document): void {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (this.router.url.startsWith('/fabricacion/estacion')) return;
+    // En el conteo de bodega leer es contar, no avanzar el par: la pantalla atiende su pistola.
+    if (this.router.url.startsWith('/inventory/count')) return;
     if (!this.auth.isAuthenticated()) return;
     const activo = doc.activeElement as HTMLElement | null;
     if (activo && (['INPUT', 'TEXTAREA', 'SELECT'].includes(activo.tagName) || activo.isContentEditable)) return;

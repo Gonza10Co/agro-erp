@@ -35,6 +35,9 @@ model User {
   ptReassignments        PtReassignment[]
   ocsUnconfirmed         OrdenCompra[]          @relation("OcUnconfirmedBy")
   ocsFollowUpNotes       OrdenCompra[]          @relation("OcFollowUpNoteBy")
+  stockCountsOpened      StockCount[]           @relation("StockCountOpenedBy")
+  stockCountsClosed      StockCount[]           @relation("StockCountClosedBy")
+  stockCountScans        StockCountScan[]
 }
 
 model RefreshToken {
@@ -160,6 +163,7 @@ model Talla {
   lineasCorte         OrdenCorteLinea[]
   materiales          Material[]
   ptReassignments     PtReassignment[]
+  stockLabels         StockLabel[]
 }
 
 model Referencia {
@@ -407,6 +411,8 @@ model ProductoConfigurado {
   pares               Par[]
   etiquetasReservadas EtiquetaReservada[]
   ptReassignments     PtReassignment[]
+  stockCounts         StockCountProduct[]
+  stockLabels         StockLabel[]
 }
 
 model ProductoConfiguradoOpcion {
@@ -512,6 +518,7 @@ model Bodega {
 
   inventarioPT   InventarioPT[]
   lineasDespacho DespachoLinea[]
+  stockCounts    StockCount[]
 }
 
 model OrdenCompra {
@@ -741,14 +748,14 @@ model Despacho {
   isFinal            Boolean         @default(false)
   createdAt          DateTime        @default(now())
 
-  lineas  DespachoLinea[]
+  lineas   DespachoLinea[]
   // Los pares que se escanearon al cargar (JP, 2026-12-03). Vacío en los despachos
   // anteriores y en los que salen sin escanear.
-  pares   DespachoPar[]
+  pares    DespachoPar[]
   // Bultos (bolsas o cajas) en que salió el despacho: de ahí salen la lista de embarque
   // y los rótulos (JP, 2026-12-04). Vacío si se despachó sin armar bultos.
   packages DispatchPackage[]
-  factura Factura?
+  factura  Factura?
 
   @@unique([opId, deliveryNumber])
   @@index([opId])
@@ -775,15 +782,15 @@ model DespachoLinea {
 // Un par que salió en un despacho, escaneado al cargar. `parId` es único: un par solo
 // puede salir una vez, y es lo que impide despacharlo dos veces.
 model DespachoPar {
-  id         Int      @id @default(autoincrement())
+  id         Int              @id @default(autoincrement())
   despachoId Int
-  despacho   Despacho @relation(fields: [despachoId], references: [id])
-  parId      Int      @unique
-  par        Par      @relation(fields: [parId], references: [id])
+  despacho   Despacho         @relation(fields: [despachoId], references: [id])
+  parId      Int              @unique
+  par        Par              @relation(fields: [parId], references: [id])
   // En qué bulto se cargó (si el despacho se armó por bultos).
   packageId  Int?
   package    DispatchPackage? @relation(fields: [packageId], references: [id])
-  createdAt  DateTime @default(now())
+  createdAt  DateTime         @default(now())
 
   @@index([despachoId])
   @@index([packageId])
@@ -1196,8 +1203,10 @@ model OrdenFabricacion {
 model Par {
   id                    Int                 @id @default(autoincrement())
   codigo                String              @unique
-  ofId                  Int
-  of                    OrdenFabricacion    @relation(fields: [ofId], references: [id])
+  // NULL solo en los pares de la bodega que ya existía y se marcaron en un conteo
+  // (código INV): nadie los fabricó dentro del sistema.
+  ofId                  Int?
+  of                    OrdenFabricacion?   @relation(fields: [ofId], references: [id], onDelete: Restrict)
   // De qué orden de corte salió este par. Es la trazabilidad hacia atrás sin
   // código de barras en corte: de una bota defectuosa en PT se llega a la orden
   // del día, al turno, al material y a su consumo. NULL en los pares nacidos
@@ -1235,6 +1244,11 @@ model Par {
   despachoPar       DespachoPar?
   // La etiqueta impresa por adelantado de la que nació este par (si nació así).
   etiquetaReservada EtiquetaReservada?
+  // Conteo de bodega: sticker del que nació (si no lo hizo producción) y lecturas.
+  stockLabel        StockLabel?
+  countScans        StockCountScan[]
+  // Un conteo de bodega lo buscó y no apareció. Si se lee después, vuelve a NULL.
+  missingSince      DateTime?
 
   @@index([ofId])
   @@index([celulaActual])
@@ -1588,4 +1602,78 @@ model Meta {
   updatedAt DateTime @updatedAt
 
   @@unique([anio, mes, tipo, lineaId])
+}
+
+enum StockCountStatus {
+  OPEN
+  APPLIED
+  CANCELLED
+}
+
+/// Conteo físico de la bodega de producto terminado par por par (JP, 2026-12-11).
+/// Imprimir y leer NUNCA mueven el saldo: solo aplicar el conteo lo FIJA en lo leído.
+model StockCount {
+  id            Int              @id @default(autoincrement())
+  number        Int              @unique
+  status        StockCountStatus @default(OPEN)
+  warehouseId   Int
+  warehouse     Bodega           @relation(fields: [warehouseId], references: [id])
+  openedAt      DateTime         @default(now())
+  openedById    Int
+  openedBy      User             @relation("StockCountOpenedBy", fields: [openedById], references: [id])
+  closedAt      DateTime?
+  closedById    Int?
+  closedBy      User?            @relation("StockCountClosedBy", fields: [closedById], references: [id])
+  // El AJ-n del kardex con el que se aplicó.
+  adjustmentRef String?
+
+  products StockCountProduct[]
+  labels   StockLabel[]
+  scans    StockCountScan[]
+
+  @@index([status])
+}
+
+/// Qué productos cubre el conteo: lo que no está aquí no se ajusta.
+model StockCountProduct {
+  countId   Int
+  count     StockCount          @relation(fields: [countId], references: [id])
+  productId Int
+  product   ProductoConfigurado @relation(fields: [productId], references: [id])
+
+  @@id([countId, productId])
+}
+
+/// Sticker impreso para un par que ya estaba en bodega sin código (INV{conteo}-{seq}).
+model StockLabel {
+  id        Int                 @id @default(autoincrement())
+  code      String              @unique
+  countId   Int
+  count     StockCount          @relation(fields: [countId], references: [id])
+  productId Int
+  product   ProductoConfigurado @relation(fields: [productId], references: [id])
+  sizeId    Int
+  size      Talla               @relation(fields: [sizeId], references: [id])
+  quality   CalidadPT           @default(PRIMERA)
+  voided    Boolean             @default(false)
+  // El par nace al leer el sticker por primera vez. NULL = impreso y sin leer.
+  parId     Int?                @unique
+  par       Par?                @relation(fields: [parId], references: [id])
+  createdAt DateTime            @default(now())
+
+  @@index([countId, productId, sizeId])
+}
+
+model StockCountScan {
+  id        Int        @id @default(autoincrement())
+  countId   Int
+  count     StockCount @relation(fields: [countId], references: [id])
+  parId     Int
+  par       Par        @relation(fields: [parId], references: [id])
+  userId    Int
+  user      User       @relation(fields: [userId], references: [id])
+  scannedAt DateTime   @default(now())
+
+  @@unique([countId, parId])
+  @@index([parId])
 }

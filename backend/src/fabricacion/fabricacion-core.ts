@@ -434,12 +434,13 @@ export function inicioDelDiaBogota(ahora: Date): Date {
  * espacios. Cualquier separador entre `OF<n>` y el consecutivo vuelve a ser guion,
  * y el consecutivo recupera sus 4 cifras. Lo que no tenga forma de código de par se
  * devuelve solo en mayúsculas y sin espacios (lo resuelve el "no existe" de siempre).
+ * `INV<conteo>-<n>` es el sticker de un par de bodega marcado en un conteo: mismas reglas.
  */
 export function normalizarCodigoPar(crudo: string): string {
   const limpio = (crudo ?? '').toUpperCase().replace(/\s+/g, '');
-  const m = /^OF(\d+)[^A-Z0-9]+(\d+)$/.exec(limpio);
+  const m = /^(OF|INV)(\d+)[^A-Z0-9]+(\d+)$/.exec(limpio);
   if (!m) return limpio;
-  return `OF${Number(m[1])}-${m[2].padStart(4, '0')}`;
+  return `${m[1]}${Number(m[2])}-${m[3].padStart(4, '0')}`;
 }
 
 /** Un pistolazo guardado sin señal puede llegar hasta 7 días tarde (un puente festivo con la red caída). */
