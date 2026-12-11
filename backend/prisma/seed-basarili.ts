@@ -258,7 +258,7 @@ async function main() {
     const grupoPuntera = await prisma.grupoOpcion.upsert({
       where: { codigo: 'PUNTERA' },
       update: { nombre: 'Puntera' },
-      create: { codigo: 'PUNTERA', nombre: 'Puntera', obligatorio: false, orden: 51 },
+      create: { codigo: 'PUNTERA', nombre: 'Puntera', obligatorio: true, orden: 51 },
     });
     const opcion = async (grupoOpcionId: number, codigo: string, nombre: string) =>
       prisma.opcion.upsert({
@@ -278,19 +278,20 @@ async function main() {
       s.add(v.referencia);
       refsPorVariante.set(v.variante, s);
     }
-    const ejeEnRefs = async (grupoOpcionId: number, refs: Set<string>) => {
+    // La puntera se exige (JP, 2026-12-11): sin elegirla nacía un producto paralelo.
+    const ejeEnRefs = async (grupoOpcionId: number, refs: Set<string>, obligatorio: boolean) => {
       for (const refCod of refs) {
         const referenciaId = referenciaPorCodigo.get(refCod);
         if (!referenciaId) continue;
         await prisma.referenciaEje.upsert({
           where: { referenciaId_grupoOpcionId: { referenciaId, grupoOpcionId } },
           update: {},
-          create: { referenciaId, grupoOpcionId, obligatorio: false },
+          create: { referenciaId, grupoOpcionId, obligatorio },
         });
       }
     };
-    await ejeEnRefs(grupoVersion.id, refsPorVariante.get('ECONOMICA') ?? new Set());
-    await ejeEnRefs(grupoPuntera.id, refsPorVariante.get('SP') ?? new Set());
+    await ejeEnRefs(grupoVersion.id, refsPorVariante.get('ECONOMICA') ?? new Set(), false);
+    await ejeEnRefs(grupoPuntera.id, refsPorVariante.get('SP') ?? new Set(), true);
 
     // Idempotencia: las reglas de estas opciones se recrean completas.
     const opcionIds = [opEconomica.id, opSinPuntera.id];
