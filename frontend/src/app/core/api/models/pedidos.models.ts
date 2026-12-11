@@ -186,7 +186,7 @@ export interface DispatchLine { opLineaTallaId: number; quantity: number; }
 export type PackageType = 'BAG' | 'BOX';
 /** Un bulto (bolsa o caja) del despacho: sus pares escaneados y sus cantidades sin código. */
 export interface DispatchPackageParams { type: PackageType; parCodes: string[]; lines: DispatchLine[]; }
-export interface DespacharParams { opId: number; autorizar?: boolean; motivo?: string; lines?: DispatchLine[]; parCodes?: string[]; packages?: DispatchPackageParams[]; }
+export interface DespacharParams { opId: number; autorizar?: boolean; motivo?: string; substitutionReason?: string; lines?: DispatchLine[]; parCodes?: string[]; packages?: DispatchPackageParams[]; }
 /** GET /despachos/:id/packing-list: una fila por bulto × producto con los pares por talla. */
 export interface PackingRow {
   package: number | null; type: PackageType | null;

@@ -183,7 +183,22 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
                 @for (w of load().warnings; track $index) { <li>{{ w }}</li> }
               </ul>
             }
-            @if (error() && !carteraBloqueada()) { <p style="color:var(--error);font-size:var(--text-sm);margin-top:var(--sp-3)">{{ error() }}</p> }
+            @if (error() && !carteraBloqueada() && !cambioPendiente()) { <p style="color:var(--error);font-size:var(--text-sm);margin-top:var(--sp-3)">{{ error() }}</p> }
+            @if (cambioPendiente(); as aviso) {
+              <div class="cambio-box" role="alert">
+                <p><b>Sale otra marca en lugar de lo pedido.</b> {{ aviso }}</p>
+                @if (puedeAutorizar()) {
+                  <p class="cell-sub">Queda registrado qué se pidió, qué salió, quién lo autorizó y por qué. Se cobra al precio de lo pedido.</p>
+                  <div style="display:flex;gap:var(--sp-3);align-items:center;margin-top:var(--sp-2)">
+                    <input class="cb-input" style="flex:1" maxlength="500" placeholder="Motivo (ej. no hay talla 40 en rojo; el cliente acepta gris)" aria-label="Motivo del cambio"
+                      [ngModel]="motivoCambio()" (ngModelChange)="motivoCambio.set($event)" />
+                    <button class="btn btn-primary" type="button" [class.is-loading]="accion()" [disabled]="accion() || !motivoCambio().trim()" (click)="autorizarCambio()">Autorizar el cambio y despachar</button>
+                  </div>
+                } @else {
+                  <p class="cell-sub">Solo gerencia puede autorizar el cambio. Quita esos pares o pídele a gerencia que confirme este despacho.</p>
+                }
+              </div>
+            }
             <div class="desp-foot">
               <div>
                 <b>{{ totalDespacho() | number:'1.0-0' }} pares</b>
@@ -331,6 +346,8 @@ import { deliveryLabel } from '../../../shared/dispatch/dispatch-labels';
     </div>
   `,
   styles: [`
+    .cambio-box{margin-top:var(--sp-3);padding:var(--sp-3) var(--sp-4);border:var(--bw) solid var(--warning);border-radius:var(--r-md);background:var(--warning-subtle)}
+    .cambio-box p{margin:0 0 var(--sp-1)}
     .cedidos{display:block;margin-top:4px;color:var(--text);font-weight:var(--fw-medium)}
     .obs-oc{margin-top:var(--sp-2);font-size:var(--text-sm);white-space:pre-wrap;color:var(--text)}
     .req-strip{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);flex-wrap:wrap}
@@ -421,6 +438,11 @@ export class OpDetalleComponent implements OnInit {
   accion = signal(false);
   error = signal('');
   carteraBloqueada = signal(false);
+  /** Otra marca de la misma referencia en lugar de lo pedido (JP, 11-dic): el aviso del servidor. */
+  cambioPendiente = signal<string | null>(null);
+  motivoCambio = signal('');
+  /** Motivo ya autorizado: viaja también si después hay que autorizar la cartera. */
+  private cambioAutorizado: string | null = null;
   motivo = signal('');
   generandoOF = signal(false);
   reqs = signal<RequerimientoResumen[]>([]);
@@ -619,6 +641,7 @@ export class OpDetalleComponent implements OnInit {
     this.carteraBloqueada.set(false);
     this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set(''); this.sinCodigoManual.set(false); this.bultos.set([]); this.tipoBulto.set('BAG');
     this.pairs.set({});
+    this.limpiarCambio();
     this.despachoAbierto.set(true);
   }
 
@@ -626,7 +649,21 @@ export class OpDetalleComponent implements OnInit {
     this.escaneados.set([]); this.codigoEscaneo.set(''); this.errorEscaneo.set(''); this.sinCodigoManual.set(false); this.bultos.set([]); this.tipoBulto.set('BAG');
     this.despachoAbierto.set(false);
     this.carteraBloqueada.set(false);
+    this.limpiarCambio();
     this.error.set('');
+  }
+
+  private limpiarCambio(): void {
+    this.cambioPendiente.set(null);
+    this.motivoCambio.set('');
+    this.cambioAutorizado = null;
+  }
+
+  autorizarCambio(): void {
+    const m = this.motivoCambio().trim();
+    if (!m) return;
+    this.cambioAutorizado = m;
+    this.despachar();
   }
 
   setCantidad(f: FilaDespacho, v: unknown): void {
@@ -664,6 +701,7 @@ export class OpDetalleComponent implements OnInit {
     this.carteraBloqueada.set(false);
     this.accion.set(true); this.error.set('');
     const body: DespacharParams = autorizar ? { opId: o.id, autorizar: true, motivo: this.motivo() } : { opId: o.id };
+    if (this.cambioAutorizado) body.substitutionReason = this.cambioAutorizado;
     // Con el formulario abierto viajan las cantidades por talla (las en cero no salen).
     if (this.despachoAbierto()) {
       const lines = Object.entries(this.cantidades())
@@ -686,6 +724,12 @@ export class OpDetalleComponent implements OnInit {
       next: () => { this.accion.set(false); this.router.navigateByUrl('/despachos'); },
       error: (e) => {
         this.accion.set(false);
+        if (e?.status === 409 && e?.error?.motivo === 'SUBSTITUTION') {
+          this.cambioAutorizado = null;
+          this.cambioPendiente.set(this.msg(e));
+          return;
+        }
+        this.cambioPendiente.set(null);
         // Un 409 también puede ser "el pedido cambió mientras se despachaba": ese no
         // es de cartera y no debe ofrecer autorizar.
         if (e?.status === 409 && /cartera/i.test(this.msg(e))) { this.carteraBloqueada.set(true); this.error.set(this.msg(e)); }

@@ -5,6 +5,8 @@ export type CalidadPT = 'PRIMERA' | 'SEGUNDA';
 
 export interface LineaDespachoParaFacturar {
   productoConfiguradoId: number;
+  /** Lo que se pidió, si salió otra marca de la misma referencia: se cobra a su precio. */
+  orderedProductId?: number | null;
   tallaId: number;
   calidad?: CalidadPT;
   cantidad: number;
@@ -46,7 +48,7 @@ export function lineasDeFactura(
 ): LineaFacturaData[] {
   return lineasDespacho.map((l) => {
     const calidad = l.calidad ?? 'PRIMERA';
-    const precio = precioPorProducto.get(clavePrecio(l.productoConfiguradoId, calidad));
+    const precio = precioPorProducto.get(clavePrecio(l.orderedProductId ?? l.productoConfiguradoId, calidad));
     if (precio == null)
       throw new Error(
         `Producto ${l.productoConfiguradoId} (${calidad}) sin precio pactado en la OC`,

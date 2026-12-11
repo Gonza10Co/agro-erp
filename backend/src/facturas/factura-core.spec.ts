@@ -135,3 +135,11 @@ describe('factura-core', () => {
     });
   });
 });
+
+describe('factura de un despacho con cambio autorizado', () => {
+  it('muestra lo que salió y lo cobra al precio de lo pedido', () => {
+    const precios = new Map([[clavePrecio(16, 'PRIMERA'), 100000]]);
+    const [l] = lineasDeFactura([{ productoConfiguradoId: 99, orderedProductId: 16, tallaId: 6, calidad: 'PRIMERA', cantidad: 2 }], precios);
+    expect(l).toEqual(expect.objectContaining({ productoConfiguradoId: 99, precioUnitario: 100000, subtotal: 200000 }));
+  });
+});

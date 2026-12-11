@@ -41,7 +41,7 @@ export class FacturaService {
         precioPorProducto.set(clavePrecio(l.productoConfiguradoId, l.calidad), Number(l.precioUnitario));
     }
     const sinPrecio = despacho.lineas
-      .filter((l: any) => !precioPorProducto.has(clavePrecio(l.productoConfiguradoId, l.calidad ?? 'PRIMERA')))
+      .filter((l: any) => !precioPorProducto.has(clavePrecio(l.orderedProductId ?? l.productoConfiguradoId, l.calidad ?? 'PRIMERA')))
       .map((l: any) => `${l.productoConfiguradoId} (${l.calidad ?? 'PRIMERA'})`);
     if (sinPrecio.length > 0)
       throw new BadRequestException(

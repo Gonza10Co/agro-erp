@@ -339,6 +339,44 @@ describe('OpDetalleComponent — despacho parcial', () => {
     expect(cmp.carteraBloqueada()).toBe(false);
     expect(cmp.error()).toContain('cambió');
   });
+  const otraMarca = { message: '1 par es de otra marca de la misma referencia (OF7-0193: ALPACA GRIS en lugar de ALPACA ROJA)', motivo: 'SUBSTITUTION' };
+
+  it('otra marca: gerencia escribe el motivo y el despacho sale con él, también si después pide la cartera', () => {
+    localStorage.setItem('accessToken', `x.${btoa(JSON.stringify({ sub: 1, role: 'GERENTE' }))}.y`);
+    const fixture = crear();
+    const cmp = fixture.componentInstance;
+    cmp.op.set(opBodega());
+    cmp.abrirDespacho();
+    cmp.setCantidad(cmp.filasDesp()[0], 2);
+    cmp.despachar();
+    http.expectOne('http://localhost:3001/despachos').flush(otraMarca, { status: 409, statusText: 'Conflict' });
+    expect(cmp.cambioPendiente()).toContain('ALPACA GRIS en lugar de ALPACA ROJA');
+    expect(cmp.puedeAutorizar()).toBe(true);
+    expect(cmp.carteraBloqueada()).toBe(false);
+    cmp.motivoCambio.set('no hay roja en 40');
+    cmp.autorizarCambio();
+    let req = http.expectOne('http://localhost:3001/despachos');
+    expect(req.request.body.substitutionReason).toBe('no hay roja en 40');
+    req.flush({ message: 'Cliente con cartera VENCIDO' }, { status: 409, statusText: 'Conflict' });
+    expect(cmp.carteraBloqueada()).toBe(true);
+    cmp.motivo.set('paga el viernes');
+    cmp.despachar(true);
+    req = http.expectOne('http://localhost:3001/despachos');
+    expect(req.request.body).toEqual(jasmine.objectContaining({ autorizar: true, substitutionReason: 'no hay roja en 40' }));
+    req.flush({ id: 1, consecutivo: 3 });
+  });
+
+  it('otra marca sin ser gerencia: no ofrece autorizar', () => {
+    localStorage.setItem('accessToken', `x.${btoa(JSON.stringify({ sub: 1, role: 'ALMACENISTA' }))}.y`);
+    const fixture = crear();
+    const cmp = fixture.componentInstance;
+    cmp.op.set(opBodega());
+    cmp.abrirDespacho();
+    cmp.despachar();
+    http.expectOne('http://localhost:3001/despachos').flush(otraMarca, { status: 409, statusText: 'Conflict' });
+    expect(cmp.cambioPendiente()).toContain('otra marca');
+    expect(cmp.puedeAutorizar()).toBe(false);
+  });
 });
 
 describe('OpDetalleComponent', () => {

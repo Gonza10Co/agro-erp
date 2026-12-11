@@ -85,20 +85,28 @@ export function buildPackageRows(
   packages: NormalizedPackage[],
   tallaDeCodigo: Map<string, number>,
   tallas: TallaRef[],
+  /** Pares que salieron en lugar de lo pedido (cambio autorizado): el bulto lleva lo que salió. */
+  productoDeCodigo: Map<string, number> = new Map(),
 ): PackageRow[] {
   const ref = new Map(tallas.map((t) => [t.opLineaTallaId, t]));
   return packages.map((p) => {
-    const cuenta = new Map<number, number>();
+    const cuenta = new Map<string, { id: number; producto?: number; cantidad: number }>();
+    const sumar = (id: number, n: number, producto?: number) => {
+      const k = `${id}|${producto ?? ''}`;
+      const c = cuenta.get(k);
+      if (c) c.cantidad += n;
+      else cuenta.set(k, { id, producto, cantidad: n });
+    };
     for (const c of p.parCodes) {
       const id = tallaDeCodigo.get(c);
       if (id == null) throw new PackageError(`El par ${c} no quedó asignado a una talla del pedido`);
-      cuenta.set(id, (cuenta.get(id) ?? 0) + 1);
+      sumar(id, 1, productoDeCodigo.get(c));
     }
-    for (const l of p.lines) cuenta.set(l.opLineaTallaId, (cuenta.get(l.opLineaTallaId) ?? 0) + l.quantity);
-    const lines = [...cuenta].map(([id, cantidad]) => {
+    for (const l of p.lines) sumar(l.opLineaTallaId, l.quantity);
+    const lines = [...cuenta.values()].map(({ id, producto, cantidad }) => {
       const t = ref.get(id);
       if (!t) throw new PackageError('Una de las tallas del bulto no pertenece a este pedido');
-      return { productoConfiguradoId: t.productoConfiguradoId, tallaId: t.tallaId, calidad: t.calidad, cantidad };
+      return { productoConfiguradoId: producto ?? t.productoConfiguradoId, tallaId: t.tallaId, calidad: t.calidad, cantidad };
     });
     return { number: p.number, type: p.type, parCodes: p.parCodes, lines };
   });

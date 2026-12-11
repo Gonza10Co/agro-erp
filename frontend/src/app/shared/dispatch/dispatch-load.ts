@@ -72,7 +72,7 @@ export function summarizeLoad(
       const s = sizes.find((x) => x.productoConfiguradoId === par.productoConfiguradoId && x.talla === par.talla && x.calidad === par.calidad);
       if (par.dispatchedIn) problems.push(`El par ${code} ya salió en ${par.dispatchedIn}${where}`);
       else if (par.estado !== 'TERMINADO' || par.celulaActual !== 'PT') problems.push(`El par ${code} todavía no está terminado en bodega${where}`);
-      else if (!s) problems.push(`El par ${code}, talla ${par.talla}, no es de lo que pidió este pedido${where}`);
+      else if (!s) problems.push(`El par ${code}, talla ${par.talla}, no es de lo que pidió este pedido${where}. Si es otra marca de la misma referencia, gerencia puede autorizar el cambio al confirmar`);
       if (s) add(s.opLineaTallaId, 1);
     }
     for (const [id, n] of Object.entries(p.qty)) if (byId.has(Number(id))) add(Number(id), Number(n));
