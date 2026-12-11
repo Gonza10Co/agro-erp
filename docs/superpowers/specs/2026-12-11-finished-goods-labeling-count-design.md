@@ -1,6 +1,6 @@
 # Marcar y contar la bodega de producto terminado
 
-Diseño, 2026-12-11. Estado: **aprobado por Gonza**. Servidor construido en develop (`backend/src/stock-count`); faltan pantalla, lectura sin señal y guía.
+Diseño, 2026-12-11. Estado: **aprobado por Gonza**. Servidor y pantalla (`/inventory/count`, con lectura sin señal) construidos y ensayados con copia de producción el 11-dic: conteo completo de Alpaca y despacho con pares `INV`. Faltan desplegar y la guía de JP.
 Origen: audio de JP del 11-dic, 10:19. En diciembre se lleva la impresora a la bodega, cuenta, pega un
 sticker con código a cada par y al final lee todo para confirmar que quedó bien cargado.
 

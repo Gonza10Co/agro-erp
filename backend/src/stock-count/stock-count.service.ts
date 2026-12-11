@@ -132,7 +132,7 @@ export class StockCountService {
       });
       return {
         result: created.count === 1 ? ('COUNTED' as const) : ('REPEATED' as const),
-        code, product: pair.productoConfigurado.nombreComercial, size: pair.talla.valor, quality: pair.calidad,
+        code, productId: pair.productoConfiguradoId, sizeId: pair.tallaId, product: pair.productoConfigurado.nombreComercial, size: pair.talla.valor, quality: pair.calidad,
         /** Pares leídos de este mismo producto, talla y calidad. */
         scanned,
       };
@@ -151,7 +151,29 @@ export class StockCountService {
     // Cerrado, el resumen ya no dice nada: los saldos siguieron moviéndose.
     const summary = count.status === 'OPEN' ? await this.summary(this.prisma, count) : null;
     const { products, ...rest } = count;
-    return { ...rest, products: products.map((p) => p.product), summary };
+    const reservedBy = summary?.totals.errors ? await this.reservations(count.warehouseId, summary.rows.filter((r) => r.error)) : [];
+    return { ...rest, products: products.map((p) => p.product), summary, reservedBy };
+  }
+
+  /** Qué pedidos tienen reservadas las tallas que no alcanzan: primero los de stock, que no le quedan mal a nadie. */
+  private async reservations(warehouseId: number, rows: { productId: number; sizeId: number; quality: 'PRIMERA' | 'SEGUNDA' }[]) {
+    const found = await this.prisma.reservaInventarioPT.findMany({
+      where: { cantidad: { gt: 0 }, inventarioPT: { bodegaId: warehouseId, OR: rows.map((r) => ({ productoConfiguradoId: r.productId, tallaId: r.sizeId, calidad: r.quality })) } },
+      select: {
+        cantidad: true,
+        inventarioPT: { select: { productoConfiguradoId: true, tallaId: true, calidad: true } },
+        opLineaTalla: { select: { opLinea: { select: { op: { select: { id: true, oc: { select: { consecutivo: true, paraStock: true } } } } } } } },
+      },
+    });
+    return found
+      .map((r) => {
+        const op = r.opLineaTalla.opLinea.op;
+        return {
+          productId: r.inventarioPT.productoConfiguradoId, sizeId: r.inventarioPT.tallaId, quality: r.inventarioPT.calidad,
+          opId: op.id, order: op.oc.consecutivo, forStock: op.oc.paraStock, quantity: r.cantidad,
+        };
+      })
+      .sort((a, b) => Number(b.forStock) - Number(a.forStock) || b.order - a.order);
   }
 
   async apply(id: number, dto: ApplyCountDto, userId: number) {
