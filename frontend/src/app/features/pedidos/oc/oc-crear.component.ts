@@ -61,8 +61,9 @@ import { totalCurva } from '../../../shared/ui/talla-grid/curva.util';
             </div>
           }
           <div style="margin-top:var(--sp-4);max-width:240px">
-            <label class="label">Fecha del pedido del cliente</label>
+            <label class="label">Fecha del pedido del cliente @if (!paraStock()) { <span style="color:var(--accent)">*</span> }</label>
             <input class="input" type="date" [max]="hoy" [ngModel]="fechaPedidoCliente()" (ngModelChange)="fechaPedidoCliente.set($event)" />
+            @if (!paraStock() && !fechaPedidoCliente()) { <p class="cell-sub falta-fecha-pedido" style="margin-top:var(--sp-1)">Obligatoria: el día en que el cliente hizo el pedido.</p> }
           </div>
           <label class="check" style="margin-top:var(--sp-4)">
             <input type="checkbox" [checked]="paraStock()" (change)="paraStock.set(!paraStock())" />
@@ -510,7 +511,9 @@ export class OcCrearComponent implements OnInit {
   pasoValido(): boolean {
     switch (this.paso()) {
       // Quien ve el selector de línea debe elegirla: el reporte por línea depende de esto.
-      case 0: return this.clienteSel() !== null && (!this.puedeElegirLinea || this.lineaProdId() !== null);
+      // La fecha del cliente es obligatoria salvo en pedidos de mínimos (JP, 2026-12-11).
+      case 0: return this.clienteSel() !== null && (!this.puedeElegirLinea || this.lineaProdId() !== null)
+        && (this.paraStock() || !!this.fechaPedidoCliente());
       case 1: return this.lineas().length >= 1;
       case 2: return this.lineas().every((l) => totalCurva(l.valores) > 0 && l.precio > 0);
       default: return this.lineas().length >= 1 && this.clienteSel() !== null;

@@ -42,8 +42,27 @@ describe('OcCrearComponent', () => {
     const { fixture, http } = setup();
     const c = fixture.componentInstance;
     c.clienteSel.set({ id: 3, nit: '900', nombre: 'Minera El Roble', tipoCredito: 'D30', estadoCartera: 'AL_DIA', activo: true } as any);
+    c.fechaPedidoCliente.set('2026-11-10');
     expect(c.pasoValido()).toBe(false);
     c.lineaProdId.set(4);
+    expect(c.pasoValido()).toBe(true);
+    http.verify();
+  });
+
+  it('el paso 0 exige la fecha del pedido del cliente, salvo en pedidos de mínimos', () => {
+    const { fixture, http } = setup();
+    const c = fixture.componentInstance;
+    const aviso = () => (fixture.nativeElement as HTMLElement).querySelector('.falta-fecha-pedido');
+    c.clienteSel.set({ id: 3, nit: '900', nombre: 'Minera El Roble', tipoCredito: 'D30', estadoCartera: 'AL_DIA', activo: true } as any);
+    c.lineaProdId.set(4);
+    expect(c.pasoValido()).toBe(false);
+    expect(aviso()).not.toBeNull();
+    c.paraStock.set(true);
+    fixture.detectChanges();
+    expect(c.pasoValido()).toBe(true);
+    expect(aviso()).toBeNull();
+    c.paraStock.set(false);
+    c.fechaPedidoCliente.set('2026-11-10');
     expect(c.pasoValido()).toBe(true);
     http.verify();
   });
@@ -54,11 +73,12 @@ describe('OcCrearComponent', () => {
     // simular estado completo
     c.clienteSel.set({ id: 3, nit: '900', nombre: 'Minera El Roble', tipoCredito: 'D30', estadoCartera: 'AL_DIA', activo: true } as any);
     c.lineaProdId.set(4);
+    c.fechaPedidoCliente.set('2026-11-10');
     c.lineas.set([{ producto: c.productos()[0], precio: 85000, valores: { 1: 12 } }]);
     c.crear();
     const req = http.expectOne('http://localhost:3001/pedidos/oc');
     expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual({ clienteId: 3, ocCliente: undefined, observaciones: undefined, direccionDespacho: undefined, lineaId: 4, lineas: [{ productoConfiguradoId: 7, precioUnitario: 85000, tallas: [{ tallaId: 1, cantidad: 12 }] }] });
+    expect(req.request.body).toEqual({ clienteId: 3, ocCliente: undefined, observaciones: undefined, direccionDespacho: undefined, lineaId: 4, fechaPedidoCliente: '2026-11-10', lineas: [{ productoConfiguradoId: 7, precioUnitario: 85000, tallas: [{ tallaId: 1, cantidad: 12 }] }] });
     req.flush({ id: 1, consecutivo: 1, estado: 'BORRADOR' });
     http.verify();
   });
