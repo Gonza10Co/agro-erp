@@ -32,6 +32,7 @@ describe('OcService', () => {
     prisma.$queryRawUnsafe.mockResolvedValue([{ v: 3901n }]);
     prisma.ordenCompra.create.mockResolvedValue({ id: 1, consecutivo: 3901 });
     await service.crear({
+      fechaPedidoCliente: '2026-11-10',
       clienteId: 7,
       lineas: [
         { productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] },
@@ -52,6 +53,7 @@ describe('OcService', () => {
     prisma.$queryRawUnsafe.mockResolvedValue([{ v: 1n }]);
     prisma.ordenCompra.create.mockResolvedValue({ id: 1, consecutivo: 1 });
     await service.crear({
+      fechaPedidoCliente: '2026-11-10',
       clienteId: 7,
       fechaEntrega: '2026-11-30',
       lineas: [{ productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] }],
@@ -68,6 +70,27 @@ describe('OcService', () => {
       lineas: [{ productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] }],
     });
     expect(prisma.ordenCompra.create.mock.calls[0][0].data.fechaPedidoCliente).toEqual(new Date('2026-11-10T00:00:00Z'));
+  });
+
+  it('crear exige la fecha del pedido del cliente', async () => {
+    await expect(
+      service.crear({
+        clienteId: 7,
+        lineas: [{ productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] }],
+      }),
+    ).rejects.toThrow('Falta la fecha del pedido del cliente');
+    expect(prisma.ordenCompra.create).not.toHaveBeenCalled();
+  });
+
+  it('crear deja sin fecha del cliente un pedido de mínimos', async () => {
+    prisma.$queryRawUnsafe.mockResolvedValue([{ v: 1n }]);
+    prisma.ordenCompra.create.mockResolvedValue({ id: 1, consecutivo: 1 });
+    await service.crear({
+      clienteId: 7,
+      paraStock: true,
+      lineas: [{ productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] }],
+    });
+    expect(prisma.ordenCompra.create).toHaveBeenCalled();
   });
 
   it('crear rechaza una fecha del pedido del cliente futura', async () => {
@@ -216,6 +239,7 @@ describe('OcService', () => {
     prisma.linea.findFirst.mockResolvedValue({ id: 3, activo: true });
     prisma.ordenCompra.create.mockResolvedValue({ id: 1, consecutivo: 1 });
     await service.crear({
+      fechaPedidoCliente: '2026-11-10',
       clienteId: 7,
       lineaId: 3,
       lineas: [{ productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] }],
@@ -229,6 +253,7 @@ describe('OcService', () => {
     prisma.linea.findFirst.mockResolvedValue(null);
     await expect(
       service.crear({
+        fechaPedidoCliente: '2026-11-10',
         clienteId: 7,
         lineaId: 99,
         lineas: [{ productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] }],
@@ -240,6 +265,7 @@ describe('OcService', () => {
     prisma.$queryRawUnsafe.mockResolvedValue([{ v: 1n }]);
     prisma.ordenCompra.create.mockResolvedValue({ id: 1, consecutivo: 1 });
     await service.crear({
+      fechaPedidoCliente: '2026-11-10',
       clienteId: 7,
       lineas: [{ productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] }],
     });
@@ -251,6 +277,7 @@ describe('OcService', () => {
     prisma.$queryRawUnsafe.mockResolvedValue([{ v: 1n }]);
     prisma.ordenCompra.create.mockResolvedValue({ id: 1, consecutivo: 1 });
     await service.crear({
+      fechaPedidoCliente: '2026-11-10',
       clienteId: 7,
       lineas: [
         { productoConfiguradoId: 2, precioUnitario: 85000, tallas: [{ tallaId: 5, cantidad: 10 }] },
@@ -264,6 +291,7 @@ describe('OcService', () => {
     prisma.$queryRawUnsafe.mockResolvedValue([{ v: 1n }]);
     prisma.ordenCompra.create.mockResolvedValue({ id: 1, consecutivo: 1 });
     await service.crear({
+      fechaPedidoCliente: '2026-11-10',
       clienteId: 7,
       lineas: [
         { productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] },
@@ -284,6 +312,7 @@ describe('OcService', () => {
       { id: 9, ciudad: 'Ibagué', direccion: 'Cra 5 # 10-20', esPrincipal: true, activo: true },
     ]);
     await service.crear({
+      fechaPedidoCliente: '2026-11-10',
       clienteId: 7,
       lineas: [{ productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] }],
     });
@@ -299,6 +328,7 @@ describe('OcService', () => {
     ]);
     await expect(
       service.crear({
+        fechaPedidoCliente: '2026-11-10',
         clienteId: 7,
         sedeEntregaId: 123, // de otro cliente
         lineas: [{ productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] }],
@@ -314,6 +344,7 @@ describe('OcService', () => {
     ]);
     await expect(
       service.crear({
+        fechaPedidoCliente: '2026-11-10',
         clienteId: 7,
         sedeEntregaId: 9,
         lineas: [{ productoConfiguradoId: 2, tallas: [{ tallaId: 5, cantidad: 10 }] }],

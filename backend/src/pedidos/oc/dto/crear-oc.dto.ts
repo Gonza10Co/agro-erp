@@ -51,6 +51,7 @@ export class CrearOCDto {
   // Fecha prometida al cliente, 'YYYY-MM-DD'.
   @IsOptional() @IsDateString() fechaEntrega?: string;
   // Día en que el cliente puso el pedido, 'YYYY-MM-DD' (no futura).
+  // Obligatoria salvo en pedidos de mínimos: lo valida OcService.crear.
   @IsOptional() @IsDateString() fechaPedidoCliente?: string;
   @IsArray()
   @ArrayMinSize(1)

@@ -48,6 +48,10 @@ export class OcService {
   constructor(private readonly prisma: PrismaService) {}
 
   async crear(dto: CrearOCDto) {
+    // Obligatoria al cargar (JP, 2026-12-11). El pedido de mínimos no tiene cliente que lo pida.
+    if (!dto.paraStock && !dto.fechaPedidoCliente) {
+      throw new BadRequestException('Falta la fecha del pedido del cliente');
+    }
     // nextval + create en la misma tx: si el create falla no queda hueco evitable.
     return this.prisma.$transaction(async (tx) => {
       const consecutivo = await siguienteConsecutivo(tx, 'oc');

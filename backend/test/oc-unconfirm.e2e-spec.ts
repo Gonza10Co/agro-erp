@@ -89,6 +89,7 @@ describe('Devolver OC a borrador (e2e)', () => {
   const crearOC = (cantidad: number) =>
     request(app.getHttpServer()).post('/pedidos/oc').set(auth()).send({
       clienteId,
+      fechaPedidoCliente: '2026-11-10',
       lineas: [{ productoConfiguradoId: productoId, tallas: [{ tallaId, cantidad }] }],
     });
 
