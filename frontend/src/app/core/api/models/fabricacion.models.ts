@@ -123,7 +123,8 @@ export interface ParDetalle {
   /** Grado con el que entra (o entró) a bodega; una segunda no lleva cliente en el sticker. */
   calidad: CalidadPT;
   /** El cliente viaja por la OC: va en el sticker de la caja. */
-  of: { consecutivo: number; op?: { oc?: { paraStock?: boolean; cliente?: { nombre: string; nit?: string | null } | null } | null } | null };
+  /** NULL: par de bodega marcado en un conteo (código INV), no salió de una OF. */
+  of: { consecutivo: number; op?: { oc?: { paraStock?: boolean; cliente?: { nombre: string; nit?: string | null } | null } | null } | null } | null;
   talla: { valor: string };
   productoConfigurado?: {
     id: number;

@@ -289,6 +289,7 @@ describe('A queda honesto después de ceder', () => {
           lineas: [{ productoConfiguradoId: 7, tallas: [a] }],
         }),
       },
+      stockCountProduct: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     await expect(new DespachoService(prisma).despachar({ opId: 1 }, gerente)).rejects.toThrow(/faltan 5 pares/);
   });

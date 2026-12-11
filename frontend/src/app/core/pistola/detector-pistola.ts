@@ -6,7 +6,7 @@ import { normalizarCodigoPar } from '../../features/fabricacion/codigo-par';
  * Enter. Una persona tarda bastante más entre teclas.
  */
 export const MAX_MS_ENTRE_TECLAS = 80;
-const CODIGO_PAR = /^OF\d+-\d{4,}$/;
+const CODIGO_PAR = /^(OF|INV)\d+-\d{4,}$/;
 
 export class DetectorPistola {
   private buffer = '';

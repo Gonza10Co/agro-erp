@@ -26,7 +26,7 @@ type ItemTimeline =
           <div class="card"><div class="card-body qr-box">
             <qrcode [qrdata]="p.codigo" [width]="200" [errorCorrectionLevel]="'M'"></qrcode>
             <div class="mono code">{{ p.codigo }}</div>
-            <div class="cell-sub">OF-{{ p.of.consecutivo }} · Talla {{ p.talla.valor }}</div>
+            <div class="cell-sub">{{ p.of ? 'OF-' + p.of.consecutivo : 'Conteo de bodega' }} · Talla {{ p.talla.valor }}</div>
             <div>
               @if (p.estado === 'EN_PROCESO') {
                 <span class="badge">en {{ label(p.celulaActual) }}</span>

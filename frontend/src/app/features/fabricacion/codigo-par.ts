@@ -5,7 +5,8 @@
  */
 export function normalizarCodigoPar(crudo: string): string {
   const limpio = (crudo ?? '').toUpperCase().replace(/\s+/g, '');
-  const m = /^OF(\d+)[^A-Z0-9]+(\d+)$/.exec(limpio);
+  // INV: sticker de un par de bodega marcado en un conteo (no salió de una OF).
+  const m = /^(OF|INV)(\d+)[^A-Z0-9]+(\d+)$/.exec(limpio);
   if (!m) return limpio;
-  return `OF${Number(m[1])}-${m[2].padStart(4, '0')}`;
+  return `${m[1]}${Number(m[2])}-${m[3].padStart(4, '0')}`;
 }

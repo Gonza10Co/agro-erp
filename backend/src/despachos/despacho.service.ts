@@ -163,6 +163,25 @@ export class DespachoService {
       );
   }
 
+  /**
+   * Con un conteo de bodega abierto, sus productos solo salen leyendo el sticker: un par ya
+   * contado que sale "sin código" seguiría en el conteo y el saldo quedaría inflado.
+   */
+  private async exigirCodigoEnConteo(op: any, saleSinCodigo: (opLineaTallaId: number) => boolean) {
+    const productos = op.lineas
+      .filter((l: any) => l.tallas.some((t: any) => saleSinCodigo(t.id)))
+      .map((l: any) => l.productoConfiguradoId);
+    if (!productos.length) return;
+    const enConteo = await this.prisma.stockCountProduct.findFirst({
+      where: { productId: { in: productos }, count: { status: 'OPEN' } },
+      select: { count: { select: { number: true } }, product: { select: { nombreComercial: true } } },
+    });
+    if (enConteo)
+      throw new ConflictException(
+        `La bodega está en conteo (${enConteo.count.number}): ${enConteo.product.nombreComercial} solo puede salir leyendo el código de cada par`,
+      );
+  }
+
   async despachar(dto: DespacharDto, user: Usuario) {
     const op = await this.prisma.ordenProduccion.findUnique({
       where: { id: dto.opId },
@@ -198,6 +217,9 @@ export class DespachoService {
       escaneo = await this.planearEscaneo(op, codigos, linesIn ?? []);
     }
     const lineasPedidas = escaneo ? escaneo.plan.lines : (linesIn ?? null);
+    // Lo que sale por cantidad, sin leer su sticker (`lines`, o todo en el despacho de siempre).
+    const sinCodigo = new Set((linesIn ?? []).filter((l) => l.quantity > 0).map((l) => l.opLineaTallaId));
+    await this.exigirCodigoEnConteo(op, (opLineaTallaId) => (parCodesIn || linesIn ? sinCodigo.has(opLineaTallaId) : true));
 
     const parcial = lineasPedidas != null;
     if (!parcial) {

@@ -14,6 +14,7 @@ const SECUENCIAS = {
   // y de materia prima: el kardex los distingue por materialId/inventarioPTId y
   // así no hay dos "AJ-5" distintos. El nombre 'ajustePt' quedó por historia.
   ajustePt: 'ajuste_pt_consecutivo_seq',
+  stockCount: 'stock_count_number_seq',
 } as const;
 
 export type EntidadConsecutivo = keyof typeof SECUENCIAS;

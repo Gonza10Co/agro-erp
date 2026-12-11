@@ -1,6 +1,6 @@
 # Marcar y contar la bodega de producto terminado
 
-Diseño, 2026-12-11. Estado: **por aprobar** (nada construido).
+Diseño, 2026-12-11. Estado: **aprobado por Gonza**. Servidor construido en develop (`backend/src/stock-count`); faltan pantalla, lectura sin señal y guía.
 Origen: audio de JP del 11-dic, 10:19. En diciembre se lleva la impresora a la bodega, cuenta, pega un
 sticker con código a cada par y al final lee todo para confirmar que quedó bien cargado.
 

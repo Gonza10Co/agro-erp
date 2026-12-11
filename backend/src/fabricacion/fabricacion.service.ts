@@ -679,9 +679,9 @@ export class FabricacionService {
 
         // El primer escaneo de cualquier par activa la OF, sin importar en qué
         // célula arranque (la línea Feroz entra en INYECCION, no en CORTE).
-        if (par.of.estado === 'ABIERTA') {
+        if (par.of?.estado === 'ABIERTA') {
           await tx.ordenFabricacion.update({
-            where: { id: par.ofId },
+            where: { id: par.of.id },
             data: { estado: 'EN_PROCESO' },
           });
         }
@@ -868,8 +868,8 @@ export class FabricacionService {
             },
           });
         }
-        if (par.of.estado === 'ABIERTA') {
-          await tx.ordenFabricacion.update({ where: { id: par.ofId }, data: { estado: 'EN_PROCESO' } });
+        if (par.of?.estado === 'ABIERTA') {
+          await tx.ordenFabricacion.update({ where: { id: par.of.id }, data: { estado: 'EN_PROCESO' } });
         }
         if (terminar) {
           await this.terminarEnTx(tx, par, par.calidad, bodegaPT!.id);
@@ -1670,13 +1670,14 @@ export class FabricacionService {
         },
       }),
     ]);
-    const entries = events.map((e) => ({
+    // Sin OF no es producción: es un par de bodega marcado en un conteo (no genera eventos).
+    const entries = events.filter((e) => e.par.of).map((e) => ({
       parId: e.parId,
       station: e.estacionDestino,
       timestamp: e.timestamp,
       inferred: e.inferido,
-      ofId: e.par.of.id,
-      ofNumber: e.par.of.consecutivo,
+      ofId: e.par.of!.id,
+      ofNumber: e.par.of!.consecutivo,
       productId: e.par.productoConfigurado.id,
       product: e.par.productoConfigurado.nombreComercial,
       sizeId: e.par.talla.id,

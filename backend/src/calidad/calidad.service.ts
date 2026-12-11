@@ -28,7 +28,8 @@ export interface Usuario {
 export interface ParARepondr {
   id: number;
   codigo: string;
-  ofId: number;
+  /** NULL solo en pares de un conteo de bodega, que nacen terminados y no llegan acá. */
+  ofId: number | null;
   productoConfiguradoId: number;
   tallaId: number;
 }
