@@ -339,6 +339,20 @@ describe('OpDetalleComponent — despacho parcial', () => {
     expect(cmp.carteraBloqueada()).toBe(false);
     expect(cmp.error()).toContain('cambió');
   });
+  it('con bultos, borrar una casilla sin código cuenta como 0 y no bloquea los botones', () => {
+    const cmp = crear().componentInstance;
+    cmp.op.set(opBodega());
+    cmp.abrirDespacho();
+    cmp.anotarSinCodigo();
+    cmp.setCantidad(cmp.filasTabla()[0], 5);
+    cmp.nuevoBulto();
+    cmp.setCantidad(cmp.filasTabla()[0], 3);
+    cmp.setCantidad(cmp.filasTabla()[0], '');
+    expect(cmp.despachoInvalido()).toBe(false);
+    cmp.setCantidad(cmp.filasTabla()[0], 2);
+    expect(cmp.bultoAbiertoInvalido()).toBe(false);
+  });
+
   const otraMarca = { message: '1 par es de otra marca de la misma referencia (OF7-0193: ALPACA GRIS en lugar de ALPACA ROJA)', motivo: 'SUBSTITUTION' };
 
   it('otra marca: gerencia escribe el motivo y el despacho sale con él, también si después pide la cartera', () => {

@@ -667,7 +667,10 @@ export class OpDetalleComponent implements OnInit {
   }
 
   setCantidad(f: FilaDespacho, v: unknown): void {
-    const n = v === '' || v === null || v === undefined ? NaN : Number(v);
+    // Con escaneo, una casilla "Sin código" borrada es 0: en blanco bloqueaba los botones sin
+    // decir por qué (JP, 11-dic). Sin escaneo sigue siendo inválida: ahí se precarga lo reservado.
+    const vacio = v === '' || v === null || v === undefined;
+    const n = vacio ? (this.modoEscaneo() ? 0 : NaN) : Number(v);
     this.cantidades.update((c) => ({ ...c, [f.opLineaTallaId]: n }));
   }
 
