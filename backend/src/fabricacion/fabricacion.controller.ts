@@ -18,6 +18,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { FabricacionService } from './fabricacion.service';
 import { AvanzarDto } from './dto/avanzar.dto';
 import { NacerDto } from './dto/nacer.dto';
+import { PairCorrectionDto } from './dto/pair-correction.dto';
 import { ReservarEtiquetasDto } from './dto/reservar-etiquetas.dto';
 import { ActivarEstacionDto } from './dto/activar-estacion.dto';
 import { RegistrarConsumoDto } from './dto/registrar-consumo.dto';
@@ -139,6 +140,21 @@ export class FabricacionController {
   @Get('box-labels')
   boxLabels() {
     return this.service.boxLabels();
+  }
+
+  /** JP, 2026-12-12: corregir la marca de pares a los que se les pegó el sticker de otro producto. */
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN', 'GERENTE')
+  @Get('pair-correction/:codigo')
+  opcionesCorreccion(@Param('codigo') codigo: string) {
+    return this.service.opcionesCorreccion(codigo);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN', 'GERENTE')
+  @Post('pair-correction')
+  corregirProducto(@Body() dto: PairCorrectionDto, @Req() req: any) {
+    return this.service.corregirProducto(dto, req.user.sub);
   }
 
   @Get('par/:codigo')

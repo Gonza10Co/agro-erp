@@ -42,7 +42,7 @@ describe('ShellComponent', () => {
     const { host } = crear();
     const rutas = [...host.querySelectorAll('a.nav-item')].map((a) => a.getAttribute('href'));
     const i = rutas.indexOf('/inventario');
-    expect(rutas.slice(i, i + 4)).toEqual(['/inventario', '/inventario/ajuste-pt', '/inventario/ajuste-mp', '/inventory/count']);
+    expect(rutas.slice(i, i + 5)).toEqual(['/inventario', '/inventario/ajuste-pt', '/inventario/ajuste-mp', '/inventory/count', '/inventory/pair-correction']);
   });
 
   it('la producción por día va en Planta, debajo de Estación', () => {

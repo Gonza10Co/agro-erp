@@ -47,7 +47,7 @@ export class PistolaGlobalService {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (this.router.url.startsWith('/fabricacion/estacion')) return;
     // En el conteo de bodega leer es contar, no avanzar el par: la pantalla atiende su pistola.
-    if (this.router.url.startsWith('/inventory/count')) return;
+    if (this.router.url.startsWith('/inventory/count') || this.router.url.startsWith('/inventory/pair-correction')) return;
     if (!this.auth.isAuthenticated()) return;
     const activo = doc.activeElement as HTMLElement | null;
     if (activo && (['INPUT', 'TEXTAREA', 'SELECT'].includes(activo.tagName) || activo.isContentEditable)) return;
