@@ -4,6 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { PairCorrectionDto } from './dto/pair-correction.dto';
+import { ProductoDestino, validarCorreccion } from './pair-correction-core';
 import { Celula, EstadoPar, Prisma } from '@prisma/client';
 import { CalidadService, Usuario } from '../calidad/calidad.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -1284,6 +1286,136 @@ export class FabricacionService {
       products,
       pairs: rows.map((r) => ({ code: r.codigo, size: String(r.talla.valor), productId: r.productoConfiguradoId, quality: r.calidad })),
     };
+  }
+
+  /**
+   * Antes de corregir: el par leído y a qué productos se puede pasar (misma referencia y,
+   * si nació de una OF, que su pedido los lleve).
+   */
+  async opcionesCorreccion(codigoLeido: string) {
+    const codigo = normalizarCodigoPar(codigoLeido);
+    const par = await this.prisma.par.findUnique({
+      where: { codigo },
+      include: {
+        talla: { select: { valor: true } },
+        productoConfigurado: { select: { id: true, nombreComercial: true, referenciaId: true } },
+        despachoPar: { select: { despachoId: true } },
+        of: { select: { op: { select: { lineas: { select: { productoConfiguradoId: true } } } } } },
+      },
+    });
+    if (!par) throw new NotFoundException(`No existe el par ${codigo}`);
+    const delPedido = par.of ? [...new Set(par.of.op.lineas.map((l) => l.productoConfiguradoId))] : null;
+    const productos = await this.prisma.productoConfigurado.findMany({
+      where: {
+        referenciaId: par.productoConfigurado.referenciaId,
+        id: { not: par.productoConfiguradoId, ...(delPedido ? { in: delPedido } : {}) },
+        activo: true,
+      },
+      select: { id: true, nombreComercial: true },
+      orderBy: { nombreComercial: 'asc' },
+    });
+    return {
+      codigo: par.codigo,
+      talla: par.talla.valor,
+      estado: par.estado,
+      celula: par.celulaActual,
+      yaDespachado: !!par.despachoPar,
+      producto: { id: par.productoConfigurado.id, nombre: par.productoConfigurado.nombreComercial },
+      referenciaId: par.productoConfigurado.referenciaId,
+      opciones: productos.map((p) => ({ id: p.id, nombre: p.nombreComercial })),
+    };
+  }
+
+  /**
+   * Corrige el producto de varios pares (cada uno en su transacción: uno rechazado no
+   * frena a los demás). Si el par está en bodega, el saldo pasa de un producto al otro
+   * con salida y entrada en el kardex, la reserva de su pedido se mueve a la línea del
+   * producto correcto y lo que su pedido debía del producto viejo vuelve a quedar por nacer.
+   */
+  async corregirProducto(dto: PairCorrectionDto, userId: number) {
+    const destino = await this.prisma.productoConfigurado.findUnique({
+      where: { id: dto.productoConfiguradoId },
+      select: { id: true, referenciaId: true, nombreComercial: true },
+    });
+    if (!destino) throw new NotFoundException('Ese producto no existe');
+    const reason = dto.reason.trim();
+    const codigos = [...new Set(dto.codes.map((c) => normalizarCodigoPar(c)))];
+    const results: { code: string; ok: boolean; message: string }[] = [];
+    for (const codigo of codigos) {
+      try {
+        await this.prisma.$transaction((tx) =>
+          this.corregirUnPar(tx, codigo, { id: destino.id, referenciaId: destino.referenciaId, nombre: destino.nombreComercial }, reason, userId),
+        );
+        results.push({ code: codigo, ok: true, message: `Quedó como ${destino.nombreComercial}` });
+      } catch (e: any) {
+        const r = e?.response;
+        results.push({ code: codigo, ok: false, message: (typeof r === 'object' ? r?.message : null) ?? e?.message ?? 'No se pudo corregir' });
+      }
+    }
+    return { product: destino.nombreComercial, changed: results.filter((r) => r.ok).length, results };
+  }
+
+  private async corregirUnPar(tx: any, codigo: string, destino: ProductoDestino, reason: string, userId: number) {
+    const [fila] = await tx.$queryRaw`SELECT id FROM "Par" WHERE codigo = ${codigo} FOR UPDATE`;
+    if (!fila) throw new NotFoundException(`No existe el par ${codigo}`);
+    const par = await tx.par.findUnique({
+      where: { id: fila.id },
+      include: {
+        productoConfigurado: { select: { referenciaId: true } },
+        despachoPar: { select: { despachoId: true } },
+        of: { select: { opId: true, op: { select: { lineas: { select: { productoConfiguradoId: true } } } } } },
+      },
+    });
+    const delPedido = par.of ? par.of.op.lineas.map((l: any) => l.productoConfiguradoId) : null;
+    const error = validarCorreccion(
+      { codigo, productoConfiguradoId: par.productoConfiguradoId, referenciaId: par.productoConfigurado.referenciaId, estado: par.estado, yaDespachado: !!par.despachoPar },
+      destino, delPedido,
+    );
+    if (error) throw new BadRequestException(error);
+    const origen = par.productoConfiguradoId;
+
+    if (par.estado === 'TERMINADO' && par.celulaActual === 'PT') {
+      await tx.$queryRaw`SELECT id FROM "InventarioPT" WHERE "productoConfiguradoId" IN (${origen}, ${destino.id}) AND "tallaId" = ${par.tallaId} AND calidad = ${par.calidad}::"CalidadPT" ORDER BY id FOR UPDATE`;
+      const filas = (await tx.inventarioPT.findMany({
+        where: { productoConfiguradoId: origen, tallaId: par.tallaId, calidad: par.calidad, cantDisponible: { gt: 0 } },
+        include: { bodega: true, reservas: { include: { opLineaTalla: { include: { opLinea: { select: { opId: true } } } } } } },
+      })).sort((a: any, b: any) => (a.bodega?.prioridad ?? 100) - (b.bodega?.prioridad ?? 100) || a.id - b.id);
+      // De dónde sale: primero lo libre; si no hay, la reserva de su propio pedido (era este par).
+      let inv = filas.find((f: any) => f.cantDisponible - f.cantReservada > 0);
+      if (!inv) {
+        inv = filas.find((f: any) => f.reservas.some((r: any) => par.of && r.opLineaTalla.opLinea.opId === par.of.opId));
+        if (!inv)
+          throw new ConflictException(`El saldo de ${codigo} está reservado para otro pedido: libéralo primero desde ese pedido`);
+        const r = inv.reservas.filter((x: any) => x.opLineaTalla.opLinea.opId === par.of.opId).sort((a: any, b: any) => b.id - a.id)[0];
+        if (r.cantidad === 1) await tx.reservaInventarioPT.delete({ where: { id: r.id } });
+        else await tx.reservaInventarioPT.update({ where: { id: r.id }, data: { cantidad: { decrement: 1 } } });
+        await tx.inventarioPT.update({ where: { id: inv.id }, data: { cantReservada: { decrement: 1 } } });
+      }
+      const n = await tx.$executeRaw`UPDATE "InventarioPT" SET "cantDisponible" = "cantDisponible" - 1 WHERE id = ${inv.id} AND "cantDisponible" - "cantReservada" >= 1`;
+      if (n === 0) throw new ConflictException('El saldo cambió mientras se corregía, vuelve a intentar');
+      const nueva = await tx.inventarioPT.upsert({
+        where: { productoConfiguradoId_tallaId_bodegaId_calidad: { productoConfiguradoId: destino.id, tallaId: par.tallaId, bodegaId: inv.bodegaId, calidad: par.calidad } },
+        create: { productoConfiguradoId: destino.id, tallaId: par.tallaId, bodegaId: inv.bodegaId, calidad: par.calidad, cantDisponible: 1 },
+        update: { cantDisponible: { increment: 1 } },
+      });
+      const obs = `Corrección de marca: el sticker decía otro producto (${reason})`.slice(0, 500);
+      await tx.movimientoInventario.createMany({
+        data: [
+          { tipo: 'SALIDA', motivo: 'AJUSTE_MANUAL', inventarioPTId: inv.id, cantidad: 1, referencia: codigo, observaciones: obs, usuarioId: userId, lineaId: par.lineaId ?? null },
+          { tipo: 'ENTRADA', motivo: 'AJUSTE_MANUAL', inventarioPTId: nueva.id, cantidad: 1, referencia: codigo, observaciones: obs, usuarioId: userId, lineaId: par.lineaId ?? null },
+        ],
+      });
+      // Queda para su pedido si este lleva el producto correcto en esa talla.
+      await this.reservarParaSuOP(tx, { ...par, productoConfiguradoId: destino.id }, nueva.id, par.calidad);
+    }
+
+    await tx.par.update({ where: { id: par.id }, data: { productoConfiguradoId: destino.id } });
+    await tx.etiquetaReservada.updateMany({ where: { parId: par.id }, data: { productoConfiguradoId: destino.id } });
+    await tx.stockLabel.updateMany({ where: { parId: par.id }, data: { productId: destino.id } });
+    await tx.pairProductChange.create({ data: { parId: par.id, fromProductId: origen, toProductId: destino.id, reason, userId } });
+    // La OF vuelve a deber el producto viejo: si estaba cerrada, se reabre para que nazca.
+    if (par.ofId)
+      await tx.ordenFabricacion.updateMany({ where: { id: par.ofId, estado: 'TERMINADA' }, data: { estado: 'EN_PROCESO' } });
   }
 
   async obtenerPar(codigoLeido: string) {

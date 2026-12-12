@@ -49,6 +49,7 @@ export const routes: Routes = [
       { path: 'compras/ordenes/:id', data: { modulo: 'compras' }, loadComponent: () => import('./features/compras/ocp-detalle.component').then(m => m.OcpDetalleComponent) },
       { path: 'inventario', data: { modulo: 'inventario' }, loadComponent: () => import('./features/inventario/inventario-consolidado.component').then(m => m.InventarioConsolidadoComponent) },
       { path: 'inventario/ajuste-pt', data: { modulo: 'inventario', seccion: 'ajuste-pt' }, loadComponent: () => import('./features/inventario/ajuste-pt.component').then(m => m.AjustePtComponent) },
+      { path: 'inventory/pair-correction', data: { modulo: 'inventario', seccion: 'pair-correction' }, loadComponent: () => import('./features/inventory/pair-correction/pair-correction.component').then(m => m.PairCorrectionComponent) },
       { path: 'inventory/count', data: { modulo: 'inventario', seccion: 'stock-count' }, loadComponent: () => import('./features/inventory/stock-count/stock-count.component').then(m => m.StockCountComponent) },
       { path: 'inventario/ajuste-mp', data: { modulo: 'inventario', seccion: 'ajuste-mp' }, loadComponent: () => import('./features/inventario/ajuste-mp.component').then(m => m.AjusteMpComponent) },
       { path: 'fabricacion', data: { modulo: 'fabricacion' }, loadComponent: () => import('./features/fabricacion/of-list.component').then(m => m.OfListComponent) },

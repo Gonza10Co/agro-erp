@@ -226,6 +226,12 @@ const GRUPO_POR_RUTA: [string, GrupoNav][] = [
             <span class="nav-label">Conteo de bodega</span>
           </a>
           }
+          @if (puedeVer('inventario') && puedeVerSec('pair-correction')) {
+          <a class="nav-item" routerLink="/inventory/pair-correction" routerLinkActive="is-active" title="Corregir marca de pares">
+            <span class="nav-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11M4 12h7M4 17h5"/><path d="M14 19l6-6-2.5-2.5-6 6V19z"/></svg></span>
+            <span class="nav-label">Corregir marca de pares</span>
+          </a>
+          }
           </div>
         </div>
         }

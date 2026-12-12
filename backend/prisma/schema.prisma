@@ -39,6 +39,7 @@ model User {
   stockCountsClosed      StockCount[]           @relation("StockCountClosedBy")
   stockCountScans        StockCountScan[]
   dispatchSubstitutions  DispatchSubstitution[]
+  pairProductChanges     PairProductChange[]
 }
 
 model RefreshToken {
@@ -416,6 +417,8 @@ model ProductoConfigurado {
   stockLabels          StockLabel[]
   substitutionsOrdered DispatchSubstitution[]      @relation("SubstitutionOrdered")
   substitutionsShipped DispatchSubstitution[]      @relation("SubstitutionShipped")
+  pairChangesFrom      PairProductChange[]         @relation("PairChangeFrom")
+  pairChangesTo        PairProductChange[]         @relation("PairChangeTo")
 }
 
 model ProductoConfiguradoOpcion {
@@ -1280,6 +1283,8 @@ model Par {
   countScans        StockCountScan[]
   // Un conteo de bodega lo buscó y no apareció. Si se lee después, vuelve a NULL.
   missingSince      DateTime?
+  // Correcciones de marca: el sticker se pegó en una bota de otro producto de la misma referencia.
+  productChanges    PairProductChange[]
 
   @@index([ofId])
   @@index([celulaActual])
@@ -1706,5 +1711,24 @@ model StockCountScan {
   scannedAt DateTime   @default(now())
 
   @@unique([countId, parId])
+  @@index([parId])
+}
+
+// JP, 2026-12-12: en Preparación se pegaron stickers de FORTIA en botas PASTORE (misma
+// referencia, otra marca). Corregir el producto de un par deja aquí qué era, qué quedó,
+// quién lo hizo y por qué; si estaba en bodega, el kardex lleva la salida y la entrada.
+model PairProductChange {
+  id            Int                 @id @default(autoincrement())
+  parId         Int
+  par           Par                 @relation(fields: [parId], references: [id])
+  fromProductId Int
+  fromProduct   ProductoConfigurado @relation("PairChangeFrom", fields: [fromProductId], references: [id])
+  toProductId   Int
+  toProduct     ProductoConfigurado @relation("PairChangeTo", fields: [toProductId], references: [id])
+  reason        String
+  userId        Int
+  user          User                @relation(fields: [userId], references: [id])
+  createdAt     DateTime            @default(now())
+
   @@index([parId])
 }
