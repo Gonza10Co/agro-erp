@@ -165,6 +165,16 @@ export function datosLenguaDePar(p: ParDetalle): ParNacido {
   };
 }
 
+/**
+ * Lo que el nombre del producto agrega a referencia y marca ("Con puntera"): sin el
+ * nombre de la referencia (primer tramo) ni la marca, que ya van en el renglón de arriba.
+ */
+export function detalleProducto(producto: string, marca: string): string {
+  const tramos = producto.split('·').map((t) => t.trim()).filter(Boolean);
+  const m = marca.trim().toUpperCase();
+  return tramos.slice(tramos.length > 1 ? 1 : 0).filter((t) => t.toUpperCase() !== m).join(' · ');
+}
+
 /** Lo que va en el sticker de la caja. */
 export interface DatosCaja {
   codigo: string;
@@ -447,9 +457,12 @@ function drawBoxLabel(doc: JsPdf, d: DatosCaja, qr: string): void {
     line(d.color.toUpperCase(), 48.5, 8.6, 18.5, 11, 6);
   }
   doc.setFont('helvetica', 'bold');
-  line([d.referencia, d.producto].filter(Boolean).join(' · '), 40, 16.6, 35.5, 8, 5.5);
+  // Igual que la lengua: referencia · marca. El nombre del producto repetía la referencia
+  // ("ALPACA · SUPROKOM") y en empaque parecía otra marca (JP, 12-dic).
+  line([d.referencia, d.marca || d.producto].filter(Boolean).join(' · '), 40, 16.6, 35.5, 8, 5.5);
   doc.setFont('helvetica', 'normal');
-  if (d.marca) line(d.marca, 40, 19.4, 35.5, 6.5, 5);
+  const detalle = detalleProducto(d.producto, d.marca);
+  if (detalle) line(detalle, 40, 19.4, 35.5, 6.5, 5);
 
   // Una SEGUNDA lleva la marca donde iría el cliente: es lo que el almacenista
   // tiene que ver antes de ponerla en la estantería de primeras.

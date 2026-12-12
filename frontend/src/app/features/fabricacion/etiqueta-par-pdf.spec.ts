@@ -1,6 +1,6 @@
 import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import {
-  motivoFalloEtiqueta, nombrePdfLenguas, pdfEtiquetasLengua, ETIQUETA_LENGUA, toDataURLDe,
+  detalleProducto, motivoFalloEtiqueta, nombrePdfLenguas, pdfEtiquetasLengua, ETIQUETA_LENGUA, toDataURLDe,
   DatosCaja, printPdfBlob, printBoxLabel, printBoxLabels, boxLabelsPdf, iframesImpresionVivos, ESPERA_CARGA_IMPRESION_MS, RESPIRO_VISOR_MS,
   VIDA_IFRAME_MS, MAX_IFRAMES_IMPRESION, datosCajaDePar, esDeLaFabrica, colorDePar,
 } from './etiqueta-par-pdf';
@@ -267,5 +267,14 @@ describe('stickers de caja por tanda (conteo de bodega)', () => {
     const r = await printBoxLabels([box, { ...box, codigo: 'INV1-0002' }], { imprimir: () => Promise.reject(new Error('x')), bajar });
     expect(r.via).toBe('descarga');
     expect(bajar.calls.mostRecent().args[1]).toBe('cajas-INV1-0001-a-INV1-0002.pdf');
+  });
+});
+
+describe('detalleProducto (sticker de caja, JP 12-dic)', () => {
+  it('deja solo lo que no dicen referencia y marca', () => {
+    expect(detalleProducto('ALPACA · SUPROKOM · Con puntera', 'SUPROKOM')).toBe('Con puntera');
+    expect(detalleProducto('FORTIA · PASTORE', 'PASTORE')).toBe('');
+    expect(detalleProducto('FORTIA', 'FORTIA')).toBe('');
+    expect(detalleProducto('ALPACA · Con puntera', 'ALPACA')).toBe('Con puntera');
   });
 });
